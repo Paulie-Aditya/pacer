@@ -1,5 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { appOrigin, makeSessionValue, safeNext, SESSION_COOKIE, sessionCookieOptions, upsertGitHubUser } from "@/lib/session";
+import { appOrigin, makeSessionValue, parseGitHubTokens, safeNext, SESSION_COOKIE, sessionCookieOptions, upsertGitHubUser } from "@/lib/session";
 import { syncUser } from "@/lib/sync";
 
 const fail = (req: NextRequest, code: string) => NextResponse.redirect(new URL(`/login?error=${code}`, req.url));
@@ -23,14 +23,14 @@ export async function GET(req: NextRequest) {
       redirect_uri: `${appOrigin(req)}/api/auth/github/callback`,
     }),
   });
-  const { access_token: token } = (await tokenRes.json()) as { access_token?: string };
-  if (!token) return fail(req, "token");
+  const tokens = parseGitHubTokens(await tokenRes.json());
+  if (!tokens) return fail(req, "token");
 
   const ghRes = await fetch("https://api.github.com/user", {
-    headers: { Authorization: `Bearer ${token}`, "User-Agent": "Pacer", Accept: "application/vnd.github+json" },
+    headers: { Authorization: `Bearer ${tokens.access}`, "User-Agent": "Pacer", Accept: "application/vnd.github+json" },
   });
   if (!ghRes.ok) return fail(req, "profile");
-  const userId = await upsertGitHubUser(await ghRes.json(), token);
+  const userId = await upsertGitHubUser(await ghRes.json(), tokens);
   after(() => syncUser(userId).catch(() => {}));
 
   const res = NextResponse.redirect(new URL(safeNext(saved.next), req.url));

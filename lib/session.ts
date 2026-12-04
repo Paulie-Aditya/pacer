@@ -65,22 +65,67 @@ export function safeNext(next: string | null | undefined) {
 
 type GitHubProfile = { id: number; login: string; name: string | null; avatar_url: string };
 
-export async function upsertGitHubUser(gh: GitHubProfile, token: string | null) {
+export type GitHubTokens = { access: string; refresh: string | null; expiresAt: number | null };
+
+/** Parse GitHub's token response. Tokens expire after 8 hours when the OAuth app has token expiry on. */
+export function parseGitHubTokens(json: { access_token?: string; refresh_token?: string; expires_in?: number }): GitHubTokens | null {
+  if (!json.access_token) return null;
+  return {
+    access: json.access_token,
+    refresh: json.refresh_token ?? null,
+    expiresAt: json.expires_in ? Date.now() + json.expires_in * 1000 : null,
+  };
+}
+
+export async function upsertGitHubUser(gh: GitHubProfile, tokens: GitHubTokens | null) {
   const row = await one<{ id: number }>(
-    `INSERT INTO users (github_id, login, name, avatar_url, gh_token, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO users (github_id, login, name, avatar_url, gh_token, gh_refresh_token, gh_token_expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(github_id) DO UPDATE SET
        login = excluded.login,
        name = excluded.name,
        avatar_url = excluded.avatar_url,
-       gh_token = COALESCE(excluded.gh_token, users.gh_token)
+       gh_token = COALESCE(excluded.gh_token, users.gh_token),
+       gh_refresh_token = CASE WHEN excluded.gh_token IS NULL THEN users.gh_refresh_token ELSE excluded.gh_refresh_token END,
+       gh_token_expires_at = CASE WHEN excluded.gh_token IS NULL THEN users.gh_token_expires_at ELSE excluded.gh_token_expires_at END
      RETURNING id`,
-    [gh.id, gh.login, gh.name, gh.avatar_url, token, Date.now()],
+    [gh.id, gh.login, gh.name, gh.avatar_url, tokens?.access ?? null, tokens?.refresh ?? null, tokens?.expiresAt ?? null, Date.now()],
   );
   if (!row) throw new Error("Could not save the GitHub account.");
   return row.id;
 }
 
 export async function clearGitHubToken(userId: number) {
-  await run("UPDATE users SET gh_token = NULL WHERE id = ?", [userId]);
+  await run("UPDATE users SET gh_token = NULL, gh_refresh_token = NULL, gh_token_expires_at = NULL WHERE id = ?", [userId]);
+}
+
+/** A usable GitHub token for the user, refreshing it if it has expired. Null if there is none. */
+export async function gitHubTokenFor(user: User, forceRefresh = false): Promise<string | null> {
+  if (!user.gh_token) return null;
+  const fresh = !user.gh_token_expires_at || user.gh_token_expires_at > Date.now() + 60_000;
+  if (fresh && !forceRefresh) return user.gh_token;
+  if (!user.gh_refresh_token) {
+    await clearGitHubToken(user.id);
+    return null;
+  }
+  const res = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: process.env.GITHUB_CLIENT_ID,
+      client_secret: process.env.GITHUB_CLIENT_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: user.gh_refresh_token,
+    }),
+    cache: "no-store",
+  });
+  const tokens = res.ok ? parseGitHubTokens(await res.json()) : null;
+  if (!tokens) {
+    await clearGitHubToken(user.id);
+    return null;
+  }
+  await run("UPDATE users SET gh_token = ?, gh_refresh_token = ?, gh_token_expires_at = ? WHERE id = ?", [
+    tokens.access, tokens.refresh, tokens.expiresAt, user.id,
+  ]);
+  return tokens.access;
 }

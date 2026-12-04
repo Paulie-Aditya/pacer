@@ -73,6 +73,12 @@ const SCHEMA = [
   )`,
 ];
 
+// Columns added after the first release. Each runs once; "duplicate column" errors are ignored.
+const MIGRATIONS = [
+  "ALTER TABLE users ADD COLUMN gh_refresh_token TEXT",
+  "ALTER TABLE users ADD COLUMN gh_token_expires_at INTEGER",
+];
+
 type State = { client: Client; ready: Promise<unknown> };
 const g = globalThis as unknown as { __prepsquadDb?: State };
 
@@ -88,7 +94,12 @@ function state(): State {
       throw new Error("No database configured. Set DATABASE_URL (or TURSO_DATABASE_URL) to your Turso URL.");
     }
     const client = createClient({ url: dbConfig.url || "file:pacer.db", authToken: dbConfig.authToken });
-    const ready = client.batch(SCHEMA, "write").catch((err) => {
+    const ready = client
+      .batch(SCHEMA, "write")
+      .then(async () => {
+        for (const sql of MIGRATIONS) await client.execute(sql).catch(() => {});
+      })
+      .catch((err) => {
       g.__prepsquadDb = undefined;
       throw err;
     });
@@ -131,6 +142,8 @@ export type User = {
   name: string | null;
   avatar_url: string | null;
   gh_token: string | null;
+  gh_refresh_token: string | null;
+  gh_token_expires_at: number | null;
   leetcode_username: string | null;
   lc_easy: number;
   lc_medium: number;

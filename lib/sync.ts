@@ -1,6 +1,6 @@
 import { all, one, run, type User } from "./db";
 import { POINTS } from "./curriculum";
-import { clearGitHubToken } from "./session";
+import { gitHubTokenFor } from "./session";
 import { dayKey, MS } from "./time";
 
 const UA = "Prepsquad/0.1 (+progress tracker)";
@@ -195,10 +195,14 @@ export async function syncGitHub(user: User) {
   const now = Date.now();
   const from = Math.max(user.created_at - 7 * MS.DAY, (user.gh_synced_at ?? 0) - 2 * MS.DAY);
   let days: Map<string, DayCount> | null = null;
-  if (user.gh_token) {
-    const cal = await calendarWithToken(user.gh_token, from);
-    if (cal === "unauthorized") await clearGitHubToken(user.id);
-    else days = cal;
+  let token = await gitHubTokenFor(user);
+  if (token) {
+    let cal = await calendarWithToken(token, from);
+    if (cal === "unauthorized") {
+      token = await gitHubTokenFor(user, true);
+      cal = token ? await calendarWithToken(token, from) : "unauthorized";
+    }
+    if (cal !== "unauthorized") days = cal;
   }
   if (!days) days = await publicEvents(user.login);
 
