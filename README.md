@@ -40,7 +40,8 @@ Pacer is a plain Next.js app with a SQLite-compatible database.
 
 1. Create a database on [Turso](https://turso.tech) (free tier is plenty) and set `DATABASE_URL` (`libsql://...`) and `DATABASE_AUTH_TOKEN`. The schema creates itself on first request.
 2. Deploy to Vercel or anywhere that runs Next.js. Set `SESSION_SECRET`, `APP_URL`, the GitHub OAuth keys (with your production callback URL) and `CRON_SECRET`.
-3. Call `GET /api/cron/sync` hourly with `Authorization: Bearer $CRON_SECRET` from any cron service (cron-job.org works). Squad pages also refresh stale members in the background when someone opens them.
+3. On Vercel, `vercel.json` runs `/api/cron/sync` daily (the Hobby plan's limit) and sends `CRON_SECRET` automatically. For hourly syncs, call `GET /api/cron/sync` with `Authorization: Bearer $CRON_SECRET` from any cron service. Home and squad pages also refresh stale members in the background whenever someone opens them.
+4. Open `/api/health` to check which settings are present.
 
 ### Host it for free
 
