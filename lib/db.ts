@@ -76,12 +76,18 @@ const SCHEMA = [
 type State = { client: Client; ready: Promise<unknown> };
 const g = globalThis as unknown as { __prepsquadDb?: State };
 
+// Vercel's Turso integration sets TURSO_DATABASE_URL / TURSO_AUTH_TOKEN.
+export const dbConfig = {
+  url: process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || "",
+  authToken: process.env.DATABASE_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN || undefined,
+};
+
 function state(): State {
   if (!g.__prepsquadDb) {
-    const client = createClient({
-      url: process.env.DATABASE_URL || "file:pacer.db",
-      authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
-    });
+    if (!dbConfig.url && process.env.VERCEL) {
+      throw new Error("No database configured. Set DATABASE_URL (or TURSO_DATABASE_URL) to your Turso URL.");
+    }
+    const client = createClient({ url: dbConfig.url || "file:pacer.db", authToken: dbConfig.authToken });
     const ready = client.batch(SCHEMA, "write").catch((err) => {
       g.__prepsquadDb = undefined;
       throw err;
