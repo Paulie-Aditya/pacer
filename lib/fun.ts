@@ -75,24 +75,27 @@ const MOVES = [
 ];
 const WORDS = ["", "one", "two", "three", "four", "five", "six"];
 
-/** The smallest single move that covers the gap, or a short greedy combo of moves. */
+/** The smallest single move that covers the gap, or a short combo of moves (biggest first). */
 export function movesFor(gap: number) {
   const single = [...MOVES].reverse().find((m) => m.pts >= gap);
   if (single) return single.one;
-  const parts: string[] = [];
+  const counts = new Map<(typeof MOVES)[number], number>();
   let left = gap;
   for (const m of MOVES) {
+    if (counts.size === 2) break;
     const n = Math.floor(left / m.pts);
-    if (n > 0 && parts.length < 2) {
-      parts.push(n === 1 ? m.one : `${WORDS[n] ?? n} ${m.many}`);
+    if (n > 0) {
+      counts.set(m, n);
       left -= n * m.pts;
     }
-    if (left <= 0) break;
   }
   if (left > 0) {
     const finisher = [...MOVES].reverse().find((m) => m.pts >= left)!;
-    parts.push(finisher.one);
+    counts.set(finisher, (counts.get(finisher) ?? 0) + 1);
   }
+  const parts = [...counts]
+    .sort(([a], [b]) => b.pts - a.pts)
+    .map(([m, n]) => (n === 1 ? m.one : `${WORDS[n] ?? n} ${m.many}`));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
 }
 

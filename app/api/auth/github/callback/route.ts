@@ -1,10 +1,11 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { appOrigin, makeSessionValue, parseGitHubTokens, safeNext, SESSION_COOKIE, sessionCookieOptions, upsertGitHubUser } from "@/lib/session";
+import { appOrigin, githubLoginEnabled, makeSessionValue, parseGitHubTokens, safeNext, SESSION_COOKIE, sessionCookieOptions, upsertGitHubUser } from "@/lib/session";
 import { syncUser } from "@/lib/sync";
 
 const fail = (req: NextRequest, code: string) => NextResponse.redirect(new URL(`/login?error=${code}`, req.url));
 
 export async function GET(req: NextRequest) {
+  if (!githubLoginEnabled()) return new NextResponse("Not found", { status: 404 });
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
   let saved: { state?: string; next?: string } = {};

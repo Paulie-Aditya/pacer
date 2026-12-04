@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { one, run, type Squad } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { hashPassword, requireUser, safeNext, startSession, verifyPassword } from "@/lib/session";
 import {
   CHECKLIST_BY_ID,
   JOB_STATUS_BY_ID,
@@ -30,6 +30,82 @@ function cleanLink(raw: string) {
 
 function refresh() {
   revalidatePath("/", "layout");
+}
+
+// ---------- Accounts ----------
+
+const USERNAME = /^[A-Za-z0-9_-]{3,24}$/;
+const RESERVED = new Set(["admin", "api", "login", "signup", "settings", "home", "squads", "jobs", "tracks", "pacer"]);
+
+export async function signUp(_: FormState, fd: FormData): Promise<FormState> {
+  const login = str(fd, "username", 40);
+  const name = str(fd, "name", 60);
+  const password = String(fd.get("password") ?? "");
+  if (!USERNAME.test(login)) return { error: "Usernames are 3 to 24 letters, numbers, dashes or underscores." };
+  if (RESERVED.has(login.toLowerCase())) return { error: "That username is taken." };
+  if (password.length < 8) return { error: "Use a password of at least 8 characters." };
+  if (password.length > 200) return { error: "That password is too long." };
+  const taken = await one("SELECT 1 FROM users WHERE login = ? COLLATE NOCASE", [login]);
+  if (taken) return { error: "That username is taken." };
+  const { id } = await run(
+    "INSERT INTO users (login, name, password_hash, created_at) VALUES (?, ?, ?, ?)",
+    [login, name || null, hashPassword(password), Date.now()],
+  );
+  await startSession(id!);
+  const next = str(fd, "next", 300);
+  redirect(next ? safeNext(next) : "/settings?welcome=1");
+}
+
+const LOCK_AFTER = 10;
+const LOCK_MS = 15 * 60_000;
+
+export async function signIn(_: FormState, fd: FormData): Promise<FormState> {
+  const login = str(fd, "username", 40);
+  const password = String(fd.get("password") ?? "");
+  const user = await one<{ id: number; password_hash: string | null; failed_logins: number; locked_until: number | null }>(
+    "SELECT id, password_hash, failed_logins, locked_until FROM users WHERE login = ? COLLATE NOCASE",
+    [login],
+  );
+  if (user?.locked_until && user.locked_until > Date.now()) {
+    return { error: "Too many wrong passwords. Try again in 15 minutes." };
+  }
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    if (user) {
+      const fails = user.failed_logins + 1;
+      await run("UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?", [
+        fails >= LOCK_AFTER ? 0 : fails, fails >= LOCK_AFTER ? Date.now() + LOCK_MS : null, user.id,
+      ]);
+    }
+    return { error: "That username and password don't match." };
+  }
+  await run("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", [user.id]);
+  await startSession(user.id);
+  redirect(safeNext(str(fd, "next", 300)));
+}
+
+export async function linkGitHub(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const username = str(fd, "username", 80).replace(/^.*github\.com\//i, "").replace(/[/?#].*$/, "");
+  if (!username) {
+    await run("UPDATE users SET github_login = NULL WHERE id = ?", [user.id]);
+    refresh();
+    return { ok: "Unlinked GitHub." };
+  }
+  if (!/^[A-Za-z0-9-]{1,39}$/.test(username)) return { error: "That doesn't look like a GitHub username." };
+  const res = await fetch(`https://api.github.com/users/${username}`, {
+    headers: { "User-Agent": "Pacer", Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+  if (res.status === 404) return { error: `GitHub has no user called "${username}".` };
+  if (!res.ok) return { error: "GitHub didn't answer. Try again in a minute." };
+  const gh = (await res.json()) as { login: string; avatar_url: string };
+  await run(
+    "UPDATE users SET github_login = ?, avatar_url = COALESCE(avatar_url, ?), gh_synced_at = NULL WHERE id = ?",
+    [gh.login, gh.avatar_url, user.id],
+  );
+  await syncUser(user.id);
+  refresh();
+  return { ok: `Linked ${gh.login}. Public contributions from the last week now count.` };
 }
 
 // ---------- Activity log ----------

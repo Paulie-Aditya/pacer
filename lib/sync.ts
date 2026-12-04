@@ -204,7 +204,12 @@ export async function syncGitHub(user: User) {
     }
     if (cal !== "unauthorized") days = cal;
   }
-  if (!days) days = await publicEvents(user.login);
+  if (!days && !user.github_login) {
+    // Nothing to sync, but record the attempt so this user isn't picked as stale on every page view.
+    await run("UPDATE users SET gh_synced_at = ? WHERE id = ?", [now, user.id]);
+    return;
+  }
+  if (!days) days = await publicEvents(user.github_login!);
 
   const fromKey = dayKey(from);
   const today = dayKey(now);
@@ -224,7 +229,7 @@ export async function syncGitHub(user: User) {
         user.id,
         `Made ${count} contribution${count === 1 ? "" : "s"} on GitHub`,
         repos.size ? [...repos].slice(0, 3).join(", ") : null,
-        `https://github.com/${user.login}`,
+        user.github_login ? `https://github.com/${user.github_login}` : null,
         points,
         `gh:${day}`,
         createdAt,

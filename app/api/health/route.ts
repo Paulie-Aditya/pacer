@@ -12,8 +12,8 @@ export async function GET() {
   return NextResponse.json({
     database,
     databaseKind: dbConfig.url.startsWith("libsql:") || dbConfig.url.startsWith("https:") ? "turso" : dbConfig.url ? "file" : "missing",
-    sessionSecret: !!process.env.SESSION_SECRET,
-    githubOAuth: !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET,
+    sessionSecretSource: process.env.SESSION_SECRET ? "SESSION_SECRET" : "derived from database token",
+    githubLogin: process.env.GITHUB_LOGIN_ENABLED === "1" ? "enabled" : "parked",
     appUrl: process.env.APP_URL ?? null,
     cronSecret: !!process.env.CRON_SECRET,
   });

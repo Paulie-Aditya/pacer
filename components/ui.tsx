@@ -1,17 +1,25 @@
 import Link from "next/link";
 import { TRACKS, TRACK_IDS, type TrackId } from "@/lib/curriculum";
 
+const AVATAR_COLORS = ["#2D56B3", "#0E8A6A", "#7B4CD3", "#E3672A", "#C93370", "#3A4357"];
+
+/** Profile picture, or initials on a colour picked from the username when there's no picture. */
 export function Avatar({ src, login, size = 32 }: { src: string | null; login: string; size?: number }) {
+  if (!src) {
+    const hue = [...login].reduce((h, c) => h + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
+    return (
+      <span
+        className="avatar avatar-initials"
+        aria-hidden
+        style={{ width: size, height: size, fontSize: size * 0.42, background: AVATAR_COLORS[hue] }}
+      >
+        {login.slice(0, 2).toUpperCase()}
+      </span>
+    );
+  }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img
-      className="avatar"
-      src={src ?? `https://github.com/${login}.png?size=${size * 2}`}
-      alt=""
-      width={size}
-      height={size}
-      loading="lazy"
-    />
+    <img className="avatar" src={src} alt="" width={size} height={size} loading="lazy" />
   );
 }
 

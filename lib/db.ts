@@ -2,14 +2,24 @@ import { createClient, type Client, type InValue } from "@libsql/client";
 
 // Local dev uses a SQLite file; in production point DATABASE_URL at a Turso
 // (libsql) database and set DATABASE_AUTH_TOKEN.
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS users (
+
+// Accounts are username + password. GitHub is an optional linked username
+// (github_login) used for contribution sync; github_id and the gh_token
+// columns belong to the parked GitHub sign-in.
+function usersTable(name: string) {
+  return `CREATE TABLE IF NOT EXISTS ${name} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    github_id INTEGER UNIQUE NOT NULL,
-    login TEXT UNIQUE NOT NULL,
+    login TEXT UNIQUE NOT NULL COLLATE NOCASE,
     name TEXT,
     avatar_url TEXT,
+    password_hash TEXT,
+    failed_logins INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER,
+    github_login TEXT,
+    github_id INTEGER UNIQUE,
     gh_token TEXT,
+    gh_refresh_token TEXT,
+    gh_token_expires_at INTEGER,
     leetcode_username TEXT,
     lc_easy INTEGER NOT NULL DEFAULT 0,
     lc_medium INTEGER NOT NULL DEFAULT 0,
@@ -18,7 +28,11 @@ const SCHEMA = [
     gh_synced_at INTEGER,
     sync_error TEXT,
     created_at INTEGER NOT NULL
-  )`,
+  )`;
+}
+
+const SCHEMA = [
+  usersTable("users"),
   `CREATE TABLE IF NOT EXISTS squads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     slug TEXT UNIQUE NOT NULL,
@@ -79,6 +93,32 @@ const MIGRATIONS = [
   "ALTER TABLE users ADD COLUMN gh_token_expires_at INTEGER",
 ];
 
+/**
+ * The first release keyed users on a required github_id. Rebuild that table
+ * into the username/password shape, keeping every row and id.
+ */
+async function migrateUsersToPasswordAccounts(client: Client) {
+  const cols = await client.execute("PRAGMA table_info(users)");
+  const githubId = cols.rows.find((r) => r.name === "github_id");
+  if (!githubId || Number(githubId.notnull) !== 1) return;
+  await client.batch(
+    [
+      "DROP TABLE IF EXISTS users_v2",
+      usersTable("users_v2"),
+      `INSERT INTO users_v2 (id, login, name, avatar_url, github_login, github_id, gh_token, gh_refresh_token,
+         gh_token_expires_at, leetcode_username, lc_easy, lc_medium, lc_hard, lc_synced_at, gh_synced_at, sync_error, created_at)
+       SELECT id, login, name, avatar_url,
+         CASE WHEN github_id > 0 THEN login END, CASE WHEN github_id > 0 THEN github_id END,
+         gh_token, gh_refresh_token, gh_token_expires_at, leetcode_username, lc_easy, lc_medium, lc_hard,
+         lc_synced_at, gh_synced_at, sync_error, created_at
+       FROM users`,
+      "DROP TABLE users",
+      "ALTER TABLE users_v2 RENAME TO users",
+    ],
+    "write",
+  );
+}
+
 type State = { client: Client; ready: Promise<unknown> };
 const g = globalThis as unknown as { __prepsquadDb?: State };
 
@@ -98,6 +138,7 @@ function state(): State {
       .batch(SCHEMA, "write")
       .then(async () => {
         for (const sql of MIGRATIONS) await client.execute(sql).catch(() => {});
+        await migrateUsersToPasswordAccounts(client);
       })
       .catch((err) => {
       g.__prepsquadDb = undefined;
@@ -137,10 +178,14 @@ export async function run(sql: string, args: Args = []) {
 
 export type User = {
   id: number;
-  github_id: number;
   login: string;
   name: string | null;
   avatar_url: string | null;
+  password_hash: string | null;
+  failed_logins: number;
+  locked_until: number | null;
+  github_login: string | null;
+  github_id: number | null;
   gh_token: string | null;
   gh_refresh_token: string | null;
   gh_token_expires_at: number | null;

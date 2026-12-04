@@ -8,7 +8,7 @@ export const metadata = { title: "Join a squad" };
 export default async function Join(props: PageProps<"/join/[code]">) {
   const { code } = await props.params;
   const user = await getUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/join/${code}`)}`);
+  if (!user) redirect(`/signup?next=${encodeURIComponent(`/join/${code}`)}`);
   const squad = await one<Squad & { members: number }>(
     "SELECT s.*, (SELECT COUNT(*) FROM squad_members m WHERE m.squad_id = s.id) AS members FROM squads s WHERE invite_code = ?",
     [code.toUpperCase()],

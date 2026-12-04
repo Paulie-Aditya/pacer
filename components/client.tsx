@@ -8,7 +8,10 @@ import {
   addApplication,
   createSquad,
   joinSquad,
+  linkGitHub,
   linkLeetCode,
+  signIn,
+  signUp,
   logActivity,
   toggleChecklist,
   setApplicationStatus,
@@ -251,6 +254,60 @@ export function LeetCodeForm({ current }: { current: string | null }) {
   );
 }
 
+export function GitHubForm({ current }: { current: string | null }) {
+  const [state, action] = useActionState(linkGitHub, null);
+  return (
+    <form action={action} className="form">
+      <label>
+        GitHub username or profile link
+        <input name="username" defaultValue={current ?? ""} placeholder="github.com/yourname" maxLength={80} />
+      </label>
+      <div className="form-row">
+        <Submit>{current ? "Update GitHub" : "Link GitHub"}</Submit>
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function SignUpForm({ next }: { next: string }) {
+  const [state, action] = useActionState(signUp, null);
+  // Controlled so a failed attempt doesn't clear what was typed (React resets forms after actions).
+  const [username, setUsername] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <form action={action} className="form">
+      <input type="hidden" name="next" value={next} />
+      <label>
+        Username <span className="hint">your squad sees this, and it&apos;s in your profile link</span>
+        <input name="username" required minLength={3} maxLength={24} pattern="[A-Za-z0-9_\-]{3,24}" autoComplete="username" autoCapitalize="none" placeholder="riya_codes" value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      <label>
+        Name <span className="hint">optional</span>
+        <input name="name" maxLength={60} autoComplete="name" placeholder="Riya Sharma" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        Password <span className="hint">at least 8 characters</span>
+        <input name="password" type="password" required minLength={8} autoComplete="new-password" />
+      </label>
+      <div className="form-row"><Submit className="btn btn-big">Create account</Submit><Message state={state} /></div>
+    </form>
+  );
+}
+
+export function SignInForm({ next }: { next: string }) {
+  const [state, action] = useActionState(signIn, null);
+  const [username, setUsername] = useState("");
+  return (
+    <form action={action} className="form">
+      <input type="hidden" name="next" value={next} />
+      <label>Username<input name="username" required autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
+      <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
+      <div className="form-row"><Submit className="btn btn-big">Sign in</Submit><Message state={state} /></div>
+    </form>
+  );
+}
+
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -296,8 +353,14 @@ export function Nav({ user }: { user: { login: string; avatar_url: string | null
         {user ? (
           <>
             <Link href={`/u/${user.login}`} className="nav-avatar" aria-label="Your profile">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={user.avatar_url ?? `https://github.com/${user.login}.png`} alt="" width={30} height={30} />
+              {user.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={user.avatar_url} alt="" width={30} height={30} />
+              ) : (
+                <span className="avatar avatar-initials" style={{ width: 30, height: 30, fontSize: 13, background: "#2D56B3" }}>
+                  {user.login.slice(0, 2).toUpperCase()}
+                </span>
+              )}
             </Link>
             <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined}>Settings</Link>
           </>

@@ -97,8 +97,7 @@ input:focus, select:focus { border-color: var(--track); outline: none; box-shado
 .form-inline-small { display: flex; align-items: end; gap: 0.5rem; }
 .form-inline-small label { display: grid; gap: 0.2rem; font-size: 0.85rem; color: var(--muted); }
 .form-inline-small input { width: 6rem; }
-.dev-login { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1.5px dashed var(--line); }
-.dev-login h2 { margin-top: 0; }
+.auth-switch { margin-top: 1.25rem; }
 
 /* ---------- The race track ---------- */
 .race {
@@ -163,6 +162,10 @@ input:focus, select:focus { border-color: var(--track); outline: none; box-shado
 }
 .feed-item:has(> .feed-body:first-child) { grid-template-columns: 1fr auto; }
 .feed-avatar img, .avatar { border-radius: 50%; }
+.avatar-initials {
+  display: inline-grid; place-items: center; flex: none;
+  color: #fff; font-family: var(--font-display); font-weight: 700; line-height: 1;
+}
 .feed-title { margin: 0; font-weight: 500; }
 .feed-title .who { font-weight: 600; text-decoration: none; }
 .feed-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.2rem 0 0; font-size: 0.88rem; color: var(--muted); }

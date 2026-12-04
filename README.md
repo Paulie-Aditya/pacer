@@ -2,7 +2,7 @@
 
 **Interview prep is a race. Run it with friends.**
 
-Pacer is an open-source tracker for people job hunting together. Make a squad, link LeetCode and GitHub, and race each other every week across everything that gets you hired:
+Pacer is an open-source tracker for people job hunting together. Sign up with a username, make a squad, link LeetCode and GitHub, and race each other every week across everything that gets you hired:
 
 - **DSA**: LeetCode solves sync automatically (easy 1, medium 3, hard 6)
 - **System design (HLD)**: 18 classic design problems and 10 building blocks to check off
@@ -28,18 +28,20 @@ npm run seed      # optional: a demo squad, invite code DEMO42
 npm run dev
 ```
 
-Open http://localhost:3000. With `ALLOW_DEV_LOGIN=1` the sign-in page lets you sign in as any public GitHub user, so you can try a squad with several people without setting up OAuth. Dev sign-in is disabled in production builds.
+Open http://localhost:3000 and create an account. After `npm run seed` you can also sign in as `demo-riya`, `demo-arjun`, `demo-meera` or `demo-kabir` with the password `demo-password`.
 
-### GitHub sign-in
+### Accounts
 
-Create an OAuth app at https://github.com/settings/developers with the callback URL `http://localhost:3000/api/auth/github/callback`, then set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Pacer asks only for `read:user`, which it uses to read your contribution calendar.
+Accounts are a username and password (scrypt-hashed, 15-minute lockout after 10 wrong tries). GitHub and LeetCode are linked by username in Settings; GitHub counts public contributions.
+
+GitHub sign-in is built but parked. To turn it on, create an OAuth app with the callback URL `<APP_URL>/api/auth/github/callback` and set `GITHUB_LOGIN_ENABLED=1`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. It reads the full contribution calendar (private counts included) with the `read:user` scope. See the note in `lib/session.ts` about mapping GitHub sign-ins onto existing usernames before enabling it.
 
 ## Deploy
 
 Pacer is a plain Next.js app with a SQLite-compatible database.
 
 1. Create a database on [Turso](https://turso.tech) (free tier is plenty) and set `DATABASE_URL` (`libsql://...`) and `DATABASE_AUTH_TOKEN`. The schema creates itself on first request.
-2. Deploy to Vercel or anywhere that runs Next.js. Set `SESSION_SECRET`, `APP_URL`, the GitHub OAuth keys (with your production callback URL) and `CRON_SECRET`.
+2. Deploy to Vercel or anywhere that runs Next.js. That's enough to run: without `SESSION_SECRET`, the session key is derived from the database token. Setting your own `SESSION_SECRET` (`openssl rand -hex 32`) is better, and `CRON_SECRET` turns on the scheduled sync.
 3. On Vercel, `vercel.json` runs `/api/cron/sync` daily (the Hobby plan's limit) and sends `CRON_SECRET` automatically. For hourly syncs, call `GET /api/cron/sync` with `Authorization: Bearer $CRON_SECRET` from any cron service. Home and squad pages also refresh stale members in the background whenever someone opens them.
 4. Open `/api/health` to check which settings are present.
 

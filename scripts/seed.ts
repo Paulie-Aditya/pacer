@@ -1,5 +1,7 @@
 // Fills the local database with a demo squad so you can see the app working.
-// Run with: npm run seed   (then join with invite code DEMO42)
+// Run with: npm run seed   (then join with invite code DEMO42, or sign in as
+// demo-riya, demo-arjun, demo-meera or demo-kabir with password "demo-password")
+import crypto from "node:crypto";
 import { all, one, run } from "../lib/db.ts";
 import { CHECKLIST, LOG_TYPES, POINTS } from "../lib/curriculum.ts";
 import { weekStart } from "../lib/time.ts";
@@ -22,15 +24,20 @@ let seed = 7;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
 
+const salt = crypto.randomBytes(16);
+const demoHash = `scrypt$16384$${salt.toString("base64")}$${crypto
+  .scryptSync("demo-password", salt, 64, { N: 16384, r: 8, p: 1 })
+  .toString("base64")}`;
+
 const now = Date.now();
 const start = weekStart(now) - 14 * DAY;
 const ids: number[] = [];
 for (const [i, [login, name]] of people.entries()) {
   const row = await one<{ id: number }>(
-    `INSERT INTO users (github_id, login, name, avatar_url, leetcode_username, lc_easy, lc_medium, lc_hard, lc_synced_at, gh_synced_at, created_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(github_id) DO UPDATE SET name = excluded.name RETURNING id`,
-    [-(i + 1), login, name, `https://api.dicebear.com/9.x/notionists/png?seed=${login}`, 80 + i * 20, 120 - i * 15, 20 - i * 4, now, now, start - DAY],
+    `INSERT INTO users (login, name, password_hash, lc_easy, lc_medium, lc_hard, lc_synced_at, gh_synced_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(login) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash RETURNING id`,
+    [login, name, demoHash, 80 + i * 20, 120 - i * 15, 20 - i * 4, now, now, start - DAY],
   );
   ids.push(row!.id);
 }

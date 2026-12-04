@@ -8,9 +8,44 @@ export const SESSION_COOKIE = "ps_session";
 const MAX_AGE_S = 60 * 60 * 24 * 30;
 
 function secret() {
-  const s = process.env.SESSION_SECRET;
-  if (!s) throw new Error("SESSION_SECRET is not set. Add it to .env.local.");
-  return s;
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  // Fallback so a fresh Vercel + Turso deploy works with no extra setup: derive
+  // the key from the database token. Anyone holding that token can already
+  // edit every row, so this grants nothing new. Rotating it signs everyone out.
+  const dbToken = process.env.DATABASE_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN;
+  if (dbToken) return crypto.createHash("sha256").update(`pacer-session:${dbToken}`).digest("hex");
+  if (process.env.NODE_ENV !== "production") return "pacer-local-development-only";
+  throw new Error("SESSION_SECRET is not set.");
+}
+
+/** GitHub sign-in is parked. Set GITHUB_LOGIN_ENABLED=1 (plus the OAuth keys) to turn it back on. */
+export function githubLoginEnabled() {
+  return process.env.GITHUB_LOGIN_ENABLED === "1" && !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET;
+}
+
+// ---------- Passwords (scrypt) ----------
+
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+
+export function hashPassword(password: string) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return `scrypt$${SCRYPT.N}$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+export function verifyPassword(password: string, stored: string | null) {
+  // Still do the work for unknown users so timing doesn't reveal which usernames exist.
+  const [scheme, n, saltB64, hashB64] = (stored ?? `scrypt$${SCRYPT.N}$AAAAAAAAAAAAAAAAAAAAAA==$`).split("$");
+  if (scheme !== "scrypt") return false;
+  const expected = Buffer.from(hashB64 ?? "", "base64");
+  const actual = crypto.scryptSync(password, Buffer.from(saltB64, "base64"), SCRYPT.keylen, {
+    N: Number(n), r: SCRYPT.r, p: SCRYPT.p,
+  });
+  return !!stored && expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+export async function startSession(userId: number) {
+  (await cookies()).set(SESSION_COOKIE, makeSessionValue(userId), sessionCookieOptions);
 }
 
 function sign(value: string) {
@@ -63,6 +98,11 @@ export function safeNext(next: string | null | undefined) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/home";
 }
 
+// ---------- Parked: GitHub OAuth sign-in ----------
+// Before re-enabling, decide how a GitHub sign-in maps onto an existing
+// username account: the upsert below keys on github_id and uses the GitHub
+// login as the username, which can collide with a username someone chose.
+
 type GitHubProfile = { id: number; login: string; name: string | null; avatar_url: string };
 
 export type GitHubTokens = { access: string; refresh: string | null; expiresAt: number | null };
@@ -79,9 +119,10 @@ export function parseGitHubTokens(json: { access_token?: string; refresh_token?:
 
 export async function upsertGitHubUser(gh: GitHubProfile, tokens: GitHubTokens | null) {
   const row = await one<{ id: number }>(
-    `INSERT INTO users (github_id, login, name, avatar_url, gh_token, gh_refresh_token, gh_token_expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO users (github_id, github_login, login, name, avatar_url, gh_token, gh_refresh_token, gh_token_expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(github_id) DO UPDATE SET
+       github_login = excluded.github_login,
        login = excluded.login,
        name = excluded.name,
        avatar_url = excluded.avatar_url,
@@ -89,7 +130,7 @@ export async function upsertGitHubUser(gh: GitHubProfile, tokens: GitHubTokens |
        gh_refresh_token = CASE WHEN excluded.gh_token IS NULL THEN users.gh_refresh_token ELSE excluded.gh_refresh_token END,
        gh_token_expires_at = CASE WHEN excluded.gh_token IS NULL THEN users.gh_token_expires_at ELSE excluded.gh_token_expires_at END
      RETURNING id`,
-    [gh.id, gh.login, gh.name, gh.avatar_url, tokens?.access ?? null, tokens?.refresh ?? null, tokens?.expiresAt ?? null, Date.now()],
+    [gh.id, gh.login, gh.login, gh.name, gh.avatar_url, tokens?.access ?? null, tokens?.refresh ?? null, tokens?.expiresAt ?? null, Date.now()],
   );
   if (!row) throw new Error("Could not save the GitHub account.");
   return row.id;

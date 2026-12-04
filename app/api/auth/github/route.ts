@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { appOrigin, safeNext } from "@/lib/session";
+import { appOrigin, githubLoginEnabled, safeNext } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GITHUB_CLIENT_ID;
-  if (!clientId) return NextResponse.redirect(new URL("/login?error=not_configured", req.url));
+  // Parked: GitHub sign-in is off unless GITHUB_LOGIN_ENABLED=1.
+  if (!githubLoginEnabled()) return new NextResponse("Not found", { status: 404 });
+  const clientId = process.env.GITHUB_CLIENT_ID!;
   const state = crypto.randomBytes(16).toString("hex");
   const url = new URL("https://github.com/login/oauth/authorize");
   url.searchParams.set("client_id", clientId);

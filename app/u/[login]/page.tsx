@@ -8,7 +8,7 @@ import { dayKey, formatDay, MS, weekStart } from "@/lib/time";
 import { Feed } from "@/components/race";
 import { Avatar, LevelMeter } from "@/components/ui";
 
-type PublicUser = Pick<User, "id" | "login" | "name" | "avatar_url" | "leetcode_username" | "lc_easy" | "lc_medium" | "lc_hard" | "created_at">;
+type PublicUser = Pick<User, "id" | "login" | "name" | "avatar_url" | "github_login" | "leetcode_username" | "lc_easy" | "lc_medium" | "lc_hard" | "created_at">;
 
 export async function generateMetadata(props: PageProps<"/u/[login]">) {
   return { title: (await props.params).login };
@@ -17,7 +17,7 @@ export async function generateMetadata(props: PageProps<"/u/[login]">) {
 export default async function Profile(props: PageProps<"/u/[login]">) {
   const { login } = await props.params;
   const u = await one<PublicUser>(
-    "SELECT id, login, name, avatar_url, leetcode_username, lc_easy, lc_medium, lc_hard, created_at FROM users WHERE login = ? COLLATE NOCASE",
+    "SELECT id, login, name, avatar_url, github_login, leetcode_username, lc_easy, lc_medium, lc_hard, created_at FROM users WHERE login = ? COLLATE NOCASE",
     [login],
   );
   if (!u) notFound();
@@ -53,7 +53,10 @@ export default async function Profile(props: PageProps<"/u/[login]">) {
         <div>
           <h1>{u.name ?? u.login}</h1>
           <p className="profile-links">
-            <a href={`https://github.com/${u.login}`} target="_blank" rel="noreferrer">GitHub @{u.login}</a>
+            <span>@{u.login}</span>
+            {u.github_login ? (
+              <a href={`https://github.com/${u.github_login}`} target="_blank" rel="noreferrer">GitHub {u.github_login}</a>
+            ) : null}
             {u.leetcode_username ? (
               <a href={`https://leetcode.com/u/${u.leetcode_username}/`} target="_blank" rel="noreferrer">LeetCode {u.leetcode_username}</a>
             ) : null}

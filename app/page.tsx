@@ -23,7 +23,8 @@ export default async function Landing() {
           problems, log mock interviews and applications. Everyone sees everyone&apos;s week, and the race restarts every Monday.
         </p>
         <div className="hero-cta">
-          <Link className="btn btn-big" href="/login">Sign in with GitHub</Link>
+          <Link className="btn btn-big" href="/signup">Create your account</Link>
+          <Link href="/login">Sign in</Link>
           <span className="muted">Free and open source.</span>
         </div>
       </section>

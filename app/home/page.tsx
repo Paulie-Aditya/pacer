@@ -81,10 +81,13 @@ export default async function Home() {
           <LogForm />
         </section>
         <aside className="home-side">
-          {!user.leetcode_username ? (
+          {!user.leetcode_username || !user.github_login ? (
             <div className="callout">
-              <p>Link LeetCode so your solves score automatically.</p>
-              <Link className="btn" href="/settings">Link LeetCode</Link>
+              <p>
+                Link {!user.leetcode_username && !user.github_login ? "LeetCode and GitHub" : !user.leetcode_username ? "LeetCode" : "GitHub"} so
+                your {!user.leetcode_username ? "solves" : "commits"} score automatically.
+              </p>
+              <Link className="btn" href="/settings">Link accounts</Link>
             </div>
           ) : null}
           {next ? (
