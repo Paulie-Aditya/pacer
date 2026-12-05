@@ -14,6 +14,13 @@ export const TRACKS: Record<TrackId, { label: string; short: string; color: stri
 };
 export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
 
+/**
+ * Activity kinds Pacer checks itself (pulled from LeetCode and GitHub), as
+ * opposed to work members log or tick off by hand. Squads can race on these only.
+ */
+export const VERIFIED_KINDS = ["lc_solve", "lc_revise", "gh_day"] as const;
+export const isVerified = (kind: string) => (VERIFIED_KINDS as readonly string[]).includes(kind);
+
 export const POINTS = {
   leetcode: { Easy: 1, Medium: 3, Hard: 6 } as Record<string, number>,
   githubPerContribution: 1,

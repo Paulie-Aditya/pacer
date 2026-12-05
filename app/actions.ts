@@ -15,6 +15,7 @@ import {
 import { dayKey, dayStart, formatDay, MS } from "@/lib/time";
 import { fetchLeetCodeProfile, lookupProblems, syncUser } from "@/lib/sync";
 import { STARTER_LISTS } from "@/lib/starter-lists";
+import { MOMENTS, type Moment } from "@/lib/partner";
 
 export type FormState = { error?: string; ok?: string } | null;
 
@@ -280,6 +281,27 @@ export async function setSquadGoal(fd: FormData) {
   const user = await requireUser();
   const goal = Math.min(1000, Math.max(20, Number(fd.get("goal")) || 150));
   await run("UPDATE squads SET goal = ? WHERE id = ? AND created_by = ?", [goal, Number(fd.get("squad")), user.id]);
+  refresh();
+}
+
+export async function setSquadVerified(fd: FormData) {
+  const user = await requireUser();
+  const on = fd.get("on") === "1" ? 1 : 0;
+  await run("UPDATE squads SET verified_only = ? WHERE id = ? AND created_by = ?", [on, Number(fd.get("squad")), user.id]);
+  refresh();
+}
+
+// ---------- GullyHire offer ----------
+
+export async function hidePartner(fd: FormData) {
+  const user = await requireUser();
+  const moment = str(fd, "moment");
+  if (!MOMENTS.includes(moment as Moment)) return;
+  await run("INSERT INTO partner_events (user_id, moment, action, created_at) VALUES (?, ?, 'hide', ?)", [
+    user.id,
+    moment,
+    Date.now(),
+  ]);
   refresh();
 }
 

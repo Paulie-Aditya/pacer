@@ -39,6 +39,7 @@ const SCHEMA = [
     name TEXT NOT NULL,
     invite_code TEXT UNIQUE NOT NULL,
     goal INTEGER NOT NULL DEFAULT 150,
+    verified_only INTEGER NOT NULL DEFAULT 0,
     created_by INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   )`,
@@ -120,6 +121,14 @@ const SCHEMA = [
     PRIMARY KEY (user_id, slug)
   )`,
   `CREATE INDEX IF NOT EXISTS solved_due ON solved (user_id, next_due)`,
+  // Clicks on (and hides of) the GullyHire offer, so the hand-off can be measured.
+  `CREATE TABLE IF NOT EXISTS partner_events (
+    user_id INTEGER NOT NULL,
+    moment TEXT NOT NULL,
+    action TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS partner_events_user ON partner_events (user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS kudos (
     activity_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
@@ -132,6 +141,7 @@ const SCHEMA = [
 const MIGRATIONS = [
   "ALTER TABLE users ADD COLUMN gh_refresh_token TEXT",
   "ALTER TABLE users ADD COLUMN gh_token_expires_at INTEGER",
+  "ALTER TABLE squads ADD COLUMN verified_only INTEGER NOT NULL DEFAULT 0",
   // Solves scored before the solved table existed. INSERT OR IGNORE keeps this safe to rerun.
   `INSERT OR IGNORE INTO solved (user_id, slug, title, difficulty, source, first_at, last_at, next_due)
    SELECT user_id, substr(external_id, 4), substr(title, 8), detail, 'sync', created_at, created_at, created_at + 7 * 86400000
@@ -250,6 +260,8 @@ export type Squad = {
   name: string;
   invite_code: string;
   goal: number;
+  /** 1 = the race counts only points synced from LeetCode and GitHub. */
+  verified_only: number;
   created_by: number;
   created_at: number;
 };

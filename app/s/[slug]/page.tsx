@@ -16,7 +16,7 @@ import { STARTER_LISTS } from "@/lib/starter-lists";
 import { rivalNudge } from "@/lib/fun";
 import { daysLeftInWeek, formatDay, MS, weekStart } from "@/lib/time";
 import { syncStale } from "@/lib/sync";
-import { addStarterList, leaveSquad, setSquadGoal } from "@/app/actions";
+import { addStarterList, leaveSquad, setSquadGoal, setSquadVerified } from "@/app/actions";
 import { Feed, RaceTrack } from "@/components/race";
 import { Avatar, Legend, StackBar } from "@/components/ui";
 import { CopyButton, ListForm } from "@/components/client";
@@ -38,10 +38,11 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
   after(() => syncStale(memberIds, 30 * 60_000, 10).catch(() => {}));
 
   const since = weekStart();
+  const verifiedOnly = !!squad.verified_only;
   const [week, lastWeek, all, items, interviews, lists] = await Promise.all([
-    standings(squad.id, since),
-    standings(squad.id, since - 7 * MS.DAY, since),
-    view === "all" ? standings(squad.id, 0) : Promise.resolve(null),
+    standings(squad.id, since, undefined, verifiedOnly),
+    standings(squad.id, since - 7 * MS.DAY, since, verifiedOnly),
+    view === "all" ? standings(squad.id, 0, undefined, verifiedOnly) : Promise.resolve(null),
     feed(memberIds, user?.id ?? null, 40),
     upcomingInterviews(memberIds, user?.id ?? null, 30),
     listsFor(squad.id),
@@ -106,6 +107,12 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
       ) : null}
 
       <RaceTrack rows={week} goal={squad.goal} meId={user?.id ?? null} champId={champ?.id} countdowns={countdowns} />
+      {verifiedOnly ? (
+        <p className="verified-note">
+          <strong>Verified race.</strong> Only points synced from LeetCode and GitHub count here. Logged work and
+          checklists still show in the feed.
+        </p>
+      ) : null}
 
       <div className="squad-grid">
         <section>
@@ -118,7 +125,7 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
           </div>
           <table className="standings">
             <thead>
-              <tr><th>#</th><th>Member</th><th className="col-bar">Split</th><th>LeetCode</th><th>Points</th></tr>
+              <tr><th>#</th><th>Member</th><th className="col-bar">Split</th><th>LeetCode</th>{verifiedOnly ? null : <th title="Synced from LeetCode and GitHub">Verified</th>}<th>Points</th></tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
@@ -133,6 +140,7 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
                   </td>
                   <td className="col-bar"><StackBar parts={r} max={max} /></td>
                   <td className="num">{r.lc_total || "–"}</td>
+                  {verifiedOnly ? null : <td className="num">{r.verified || "–"}</td>}
                   <td className="num pts">{r.points}</td>
                 </tr>
               ))}
@@ -193,6 +201,15 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
                   <input type="hidden" name="squad" value={squad.id} />
                   <label>Weekly finish line <input name="goal" type="number" min={20} max={1000} defaultValue={squad.goal} /></label>
                   <button className="btn btn-ghost">Save</button>
+                </form>
+              ) : null}
+              {squad.created_by === user.id ? (
+                <form action={setSquadVerified} className="form-inline-small">
+                  <input type="hidden" name="squad" value={squad.id} />
+                  <input type="hidden" name="on" value={verifiedOnly ? "0" : "1"} />
+                  <button className="btn btn-ghost" title="Verified points come from LeetCode and GitHub syncs, not from logs or checklists">
+                    {verifiedOnly ? "Count all points again" : "Race on verified points only"}
+                  </button>
                 </form>
               ) : null}
               <form action={leaveSquad}>

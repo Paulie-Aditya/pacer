@@ -1,6 +1,7 @@
 import { all, one, type Squad } from "./db";
-import { TRACK_IDS, type TrackId } from "./curriculum";
+import { TRACK_IDS, VERIFIED_KINDS, type TrackId } from "./curriculum";
 import { dayKey, MS, streak } from "./time";
+import { HIDE_DAYS, PARTNER, type Moment } from "./partner";
 
 const marks = (n: number) => Array.from({ length: n }, () => "?").join(",") || "NULL";
 
@@ -11,17 +12,32 @@ export type Standing = {
   avatar_url: string | null;
   lc_total: number;
   points: number;
+  /** Points synced from LeetCode and GitHub, the part nobody can type in. */
+  verified: number;
   streak: number;
 } & Record<TrackId, number>;
 
-export async function standings(squadId: number, since: number, until = Number.MAX_SAFE_INTEGER): Promise<Standing[]> {
+const VERIFIED_SQL = `a.kind IN (${VERIFIED_KINDS.map((k) => `'${k}'`).join(", ")})`;
+
+/**
+ * A squad's leaderboard for a time window. Pass the squad's verified_only flag
+ * so a verified race counts only synced points, in the total and per track.
+ */
+export async function standings(
+  squadId: number,
+  since: number,
+  until = Number.MAX_SAFE_INTEGER,
+  verifiedOnly = false,
+): Promise<Standing[]> {
+  const pts = verifiedOnly ? `CASE WHEN ${VERIFIED_SQL} THEN a.points ELSE 0 END` : "a.points";
   const perTrack = TRACK_IDS.map(
-    (t) => `COALESCE(SUM(CASE WHEN a.track = '${t}' THEN a.points END), 0) AS ${t}`,
+    (t) => `COALESCE(SUM(CASE WHEN a.track = '${t}' THEN ${pts} END), 0) AS ${t}`,
   ).join(", ");
   const rows = await all<Omit<Standing, "streak">>(
     `SELECT u.id, u.login, u.name, u.avatar_url,
             u.lc_easy + u.lc_medium + u.lc_hard AS lc_total,
-            COALESCE(SUM(a.points), 0) AS points, ${perTrack}
+            COALESCE(SUM(${pts}), 0) AS points,
+            COALESCE(SUM(CASE WHEN ${VERIFIED_SQL} THEN a.points ELSE 0 END), 0) AS verified, ${perTrack}
      FROM squad_members m
      JOIN users u ON u.id = m.user_id
      LEFT JOIN activities a ON a.user_id = u.id AND a.created_at >= ? AND a.created_at < ?
@@ -283,4 +299,40 @@ export async function revisionStats(userId: number) {
       [Date.now(), userId],
     )) ?? { solved: 0, revised: 0, due: 0 }
   );
+}
+
+// ---------- GullyHire hand-off ----------
+
+/**
+ * Which offer moment fits this member right now, or null for none: an
+ * interview on the calendar, a run of rejections, or applications sent.
+ * Hidden for HIDE_DAYS after the member hides it.
+ */
+export async function partnerMoment(userId: number): Promise<Moment | null> {
+  if (!PARTNER) return null;
+  const now = Date.now();
+  const row = await one<{ hidden: number; interviews: number; rejected: number; applied: number }>(
+    `SELECT
+       (SELECT COUNT(*) FROM partner_events WHERE user_id = ? AND action = 'hide' AND created_at >= ?) AS hidden,
+       (SELECT COUNT(*) FROM interviews WHERE user_id = ? AND day >= ?) AS interviews,
+       (SELECT COUNT(*) FROM applications WHERE user_id = ? AND status = 'rejected' AND updated_at >= ?) AS rejected,
+       (SELECT COUNT(*) FROM applications WHERE user_id = ? AND status NOT IN ('wishlist')) AS applied`,
+    [userId, now - HIDE_DAYS * MS.DAY, userId, dayKey(now), userId, now - 30 * MS.DAY, userId],
+  );
+  if (!row || row.hidden) return null;
+  if (row.interviews) return "interview";
+  if (row.rejected >= 2) return "rejected";
+  if (row.applied) return "applied";
+  return null;
+}
+
+/** Squadmates (not the viewer) who opened the offer in the last 30 days. */
+export async function partnerSquadClicks(userId: number) {
+  const row = await one<{ n: number }>(
+    `SELECT COUNT(DISTINCT e.user_id) AS n FROM partner_events e
+     WHERE e.action = 'click' AND e.created_at >= ? AND e.user_id <> ?
+       AND e.user_id IN (SELECT m2.user_id FROM squad_members m1 JOIN squad_members m2 ON m2.squad_id = m1.squad_id WHERE m1.user_id = ?)`,
+    [Date.now() - 30 * MS.DAY, userId, userId],
+  );
+  return row?.n ?? 0;
 }

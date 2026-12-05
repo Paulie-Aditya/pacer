@@ -12,7 +12,7 @@ export default async function Squads() {
   const since = weekStart();
   const ranked = await Promise.all(
     squads.map(async (s) => {
-      const rows = await standings(s.id, since);
+      const rows = await standings(s.id, since, undefined, !!s.verified_only);
       return { s, rank: rows.findIndex((r) => r.id === user.id) + 1, leader: rows[0] };
     }),
   );

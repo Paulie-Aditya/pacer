@@ -68,6 +68,7 @@ Serverless hosts like Vercel can't keep a local SQLite file between requests, so
 - Marking a list problem as "solved before" only fixes the list's progress; it scores nothing.
 - Logged work (mocks, write-ups, contests) is capped at 40 points a day. Add a proof link and your squad can see it.
 - Each job application stage scores once. Deleting an application removes its points.
+- A squad's creator can switch it to a **verified race**: only points Pacer pulls from LeetCode and GitHub count, so nobody can type their way to the top. Synced items carry a "✓ synced" tag in the feed either way.
 - Weeks reset Monday 00:00 in `TZ_OFFSET_MINUTES` (IST by default) for everyone.
 
 All the point values and checklists live in [`lib/curriculum.ts`](lib/curriculum.ts). That's the easiest place to contribute.
@@ -83,6 +84,7 @@ lib/curriculum.ts    tracks, checklists, point values
 lib/sync.ts          LeetCode GraphQL and GitHub sync
 lib/fun.ts           levels, badges, rival nudges
 lib/db.ts            libsql client and schema
+lib/partner.ts       the GullyHire offer on the Jobs and Home pages (set PARTNER = null to remove it)
 scripts/seed.ts      demo data
 ```
 

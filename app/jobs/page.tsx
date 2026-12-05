@@ -1,16 +1,22 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { applicationsFor, upcomingInterviews } from "@/lib/queries";
+import { applicationsFor, partnerMoment, partnerSquadClicks, upcomingInterviews } from "@/lib/queries";
 import { JOB_STATUSES, PLANS, planForDays } from "@/lib/curriculum";
 import { deleteApplication, deleteInterview } from "@/app/actions";
 import { AddApplicationForm, InterviewForm, StatusSelect } from "@/components/client";
 import { dayKey, timeAgo } from "@/lib/time";
+import { PartnerOffer } from "@/components/partner";
 
 export const metadata = { title: "Jobs" };
 
 export default async function Jobs() {
   const user = await requireUser();
-  const [apps, interviews] = await Promise.all([applicationsFor(user.id), upcomingInterviews([user.id], user.id, 366)]);
+  const [apps, interviews, moment, squadClicks] = await Promise.all([
+    applicationsFor(user.id),
+    upcomingInterviews([user.id], user.id, 366),
+    partnerMoment(user.id),
+    partnerSquadClicks(user.id),
+  ]);
   const count = (s: string) => apps.filter((a) => a.status === s).length;
   return (
     <div>
@@ -27,6 +33,7 @@ export default async function Jobs() {
           </li>
         ))}
       </ol>
+      <PartnerOffer moment={moment} squadClicks={squadClicks} />
       <section>
         <h2>Interviews coming up</h2>
         <p className="muted">

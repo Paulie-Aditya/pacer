@@ -33,7 +33,7 @@ export default async function ListPage(props: PageProps<"/s/[slug]/lists/[id]">)
   const [items, solvers, members] = await Promise.all([
     listItems(list.id),
     listSolvers(list.id, memberIds),
-    standings(squad.id, Date.now()),
+    standings(squad.id, Date.now(), undefined, !!squad.verified_only),
   ]);
   const byId = new Map(members.map((m) => [m.id, m]));
   const counts = new Map<number, number>();

@@ -3,6 +3,7 @@ import type { Standing } from "@/lib/queries";
 import { deleteActivity, toggleKudos } from "@/app/actions";
 import type { FeedItem } from "@/lib/queries";
 import { timeAgo } from "@/lib/time";
+import { isVerified } from "@/lib/curriculum";
 import { Avatar, TrackChip } from "./ui";
 
 type Runner = Pick<Standing, "id" | "login" | "name" | "avatar_url" | "points" | "streak">;
@@ -95,6 +96,9 @@ export function Feed({ items, viewerId, showWho = true }: { items: FeedItem[]; v
             <p className="feed-meta">
               <TrackChip track={a.track} />
               {a.detail ? <span>{a.detail}</span> : null}
+              {a.points > 0 && isVerified(a.kind) ? (
+                <span className="tag tag-verified" title="Synced from LeetCode or GitHub, not typed in">✓ synced</span>
+              ) : null}
               <time dateTime={new Date(a.created_at).toISOString()}>{timeAgo(a.created_at)}</time>
             </p>
           </div>

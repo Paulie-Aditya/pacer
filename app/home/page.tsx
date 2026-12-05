@@ -1,7 +1,18 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { requireUser } from "@/lib/session";
-import { feed, interviewWhen, pointsSince, revisionStats, squadsFor, standings, streaksFor, upcomingInterviews } from "@/lib/queries";
+import {
+  feed,
+  interviewWhen,
+  partnerMoment,
+  partnerSquadClicks,
+  pointsSince,
+  revisionStats,
+  squadsFor,
+  standings,
+  streaksFor,
+  upcomingInterviews,
+} from "@/lib/queries";
 import { PLANS, planForDays } from "@/lib/curriculum";
 import { badgesFor, levelFor, nextBadge, rivalNudge } from "@/lib/fun";
 import { daysLeftInWeek, weekStart } from "@/lib/time";
@@ -9,6 +20,7 @@ import { syncStale } from "@/lib/sync";
 import { LogForm } from "@/components/client";
 import { Feed } from "@/components/race";
 import { LevelMeter } from "@/components/ui";
+import { PartnerOffer } from "@/components/partner";
 
 export const metadata = { title: "Home" };
 
@@ -16,7 +28,7 @@ export default async function Home() {
   const user = await requireUser();
   after(() => syncStale([user.id], 20 * 60_000).catch(() => {}));
   const since = weekStart();
-  const [week, total, squads, streaks, mine, interviews, rev] = await Promise.all([
+  const [week, total, squads, streaks, mine, interviews, rev, moment, squadClicks] = await Promise.all([
     pointsSince(user.id, since),
     pointsSince(user.id, 0),
     squadsFor(user.id),
@@ -24,6 +36,8 @@ export default async function Home() {
     feed([user.id], user.id, 15),
     upcomingInterviews([user.id], user.id, 30),
     revisionStats(user.id),
+    partnerMoment(user.id),
+    partnerSquadClicks(user.id),
   ]);
   const nextInterview = interviews[0];
   const plan = nextInterview ? PLANS.find((p) => p.id === planForDays(nextInterview.daysLeft))! : null;
@@ -32,7 +46,7 @@ export default async function Home() {
   const badges = await badgesFor(user.id, streak);
   const next = nextBadge(badges);
   const earned = badges.filter((b) => b.earned).length;
-  const boards = await Promise.all(squads.map(async (s) => ({ squad: s, rows: await standings(s.id, since) })));
+  const boards = await Promise.all(squads.map(async (s) => ({ squad: s, rows: await standings(s.id, since, undefined, !!s.verified_only) })));
   const days = daysLeftInWeek();
 
   return (
@@ -98,6 +112,7 @@ export default async function Home() {
               <Link className="btn" href={`/tracks?plan=${plan.id}`}>Open the {plan.label.toLowerCase()} plan</Link>
             </div>
           ) : null}
+          <PartnerOffer moment={moment} squadClicks={squadClicks} compact />
           {rev.due > 0 ? (
             <div className="next-badge">
               <h2>Revision</h2>
