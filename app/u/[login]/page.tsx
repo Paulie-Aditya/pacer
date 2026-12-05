@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { one, all, type User } from "@/lib/db";
 import { getUser } from "@/lib/session";
-import { checklistDone, dailyPoints, feed, pointsByTrack, pointsSince, streaksFor } from "@/lib/queries";
+import { checklistDone, dailyPoints, feed, interviewWhen, pointsByTrack, pointsSince, streaksFor, upcomingInterviews } from "@/lib/queries";
 import { badgesFor, levelFor } from "@/lib/fun";
 import { CHECKLIST, JOB_STATUSES, TRACKS, TRACK_IDS } from "@/lib/curriculum";
 import { dayKey, formatDay, MS, weekStart } from "@/lib/time";
@@ -23,7 +23,7 @@ export default async function Profile(props: PageProps<"/u/[login]">) {
   if (!u) notFound();
   const viewer = await getUser();
   const start = weekStart() - 11 * 7 * MS.DAY;
-  const [total, week, byTrack, streaks, days, done, items, pipeline] = await Promise.all([
+  const [total, week, byTrack, streaks, days, done, items, pipeline, interviews] = await Promise.all([
     pointsSince(u.id, 0),
     pointsSince(u.id, weekStart()),
     pointsByTrack(u.id),
@@ -32,6 +32,7 @@ export default async function Profile(props: PageProps<"/u/[login]">) {
     checklistDone(u.id),
     feed([u.id], viewer?.id ?? null, 25),
     all<{ status: string; n: number }>("SELECT status, COUNT(*) AS n FROM applications WHERE user_id = ? GROUP BY status", [u.id]),
+    upcomingInterviews([u.id], viewer?.id ?? null, 60),
   ]);
   const streak = streaks.get(u.id) ?? 0;
   const badges = await badgesFor(u.id, streak);
@@ -64,6 +65,16 @@ export default async function Profile(props: PageProps<"/u/[login]">) {
           <LevelMeter {...lvl} />
         </div>
       </header>
+
+      {interviews.length ? (
+        <ul className="coming-up">
+          {interviews.map((iv) => (
+            <li key={iv.id} className={iv.daysLeft <= 3 ? "is-close" : undefined}>
+              <span>Interview with <strong>{iv.company}</strong>{iv.round ? ` (${iv.round})` : ""} {interviewWhen(iv.daysLeft)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <dl className="scoreboard">
         <div><dt>This week</dt><dd>{week}<small>pts</small></dd></div>

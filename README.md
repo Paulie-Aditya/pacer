@@ -7,13 +7,20 @@ Pacer is an open-source tracker for people job hunting together. Sign up with a 
 - **DSA**: LeetCode solves sync automatically (easy 1, medium 3, hard 6)
 - **System design (HLD)**: 18 classic design problems and 10 building blocks to check off
 - **Low-level design**: 16 machine coding problems and the patterns behind them
+- **Core CS**: OOPS, operating systems, DBMS and networks, the theory round many companies still run
 - **Interview prep**: mock interviews (both sides of the table), STAR stories, your pitch
 - **Job hunt**: every stage of every application, rejections included
 - **GitHub**: daily contributions, capped at 5 points a day
 
 Everything you do shows up in your squad's feed. The squad page draws the week as a running track: one lane per person, a finish line at the squad's weekly goal, a crown for last week's winner. The track resets every Monday.
 
-On top of that: levels, streaks, 14 badges, kudos on each other's work, and a nudge that tells you exactly what would get you past the person just ahead ("7 behind Arjun. A mock interview would get you past.").
+A few things built for crunch time:
+
+- **Interview countdowns.** Add an interview date and your lane shows "Interview in 3d". The squad sees who's under pressure, and your checklists shrink to a plan that fits the days left: essentials for tomorrow, core topics for a few days, everything for a week or more.
+- **Target lists.** A squad races through the same LeetCode problems: paste links from wherever you keep your company list, or start with Pacer's own classics list. Solves on a list score a bonus point and the list shows who got each one first.
+- **Revision.** Every problem you solve comes back 7, 21 and 60 days later. Solve it again on LeetCode and the sync gives +2.
+
+On top of that: levels, streaks, 17 badges, kudos on each other's work, and a nudge that tells you exactly what would get you past the person just ahead ("7 behind Arjun. A mock interview would get you past.").
 
 ## Run it locally
 
@@ -56,7 +63,9 @@ Serverless hosts like Vercel can't keep a local SQLite file between requests, so
 
 ## How scoring stays fair
 
-- LeetCode points are capped by how much your solved counts actually went up, so re-submitting old problems never scores. Problems solved before you linked LeetCode don't count.
+- LeetCode points are capped by how much your solved counts actually went up, so re-submitting old problems never scores as a new solve. Problems solved before you linked LeetCode don't count.
+- A re-solve counts as a revision only if your last solve of that problem was at least 5 days ago, for +2, at most 5 a day.
+- Marking a list problem as "solved before" only fixes the list's progress; it scores nothing.
 - Logged work (mocks, write-ups, contests) is capped at 40 points a day. Add a proof link and your squad can see it.
 - Each job application stage scores once. Deleting an application removes its points.
 - Weeks reset Monday 00:00 in `TZ_OFFSET_MINUTES` (IST by default) for everyone.

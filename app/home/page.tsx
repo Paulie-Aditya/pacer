@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { requireUser } from "@/lib/session";
-import { feed, pointsSince, squadsFor, standings, streaksFor } from "@/lib/queries";
+import { feed, interviewWhen, pointsSince, revisionStats, squadsFor, standings, streaksFor, upcomingInterviews } from "@/lib/queries";
+import { PLANS, planForDays } from "@/lib/curriculum";
 import { badgesFor, levelFor, nextBadge, rivalNudge } from "@/lib/fun";
 import { daysLeftInWeek, weekStart } from "@/lib/time";
 import { syncStale } from "@/lib/sync";
@@ -15,13 +16,17 @@ export default async function Home() {
   const user = await requireUser();
   after(() => syncStale([user.id], 20 * 60_000).catch(() => {}));
   const since = weekStart();
-  const [week, total, squads, streaks, mine] = await Promise.all([
+  const [week, total, squads, streaks, mine, interviews, rev] = await Promise.all([
     pointsSince(user.id, since),
     pointsSince(user.id, 0),
     squadsFor(user.id),
     streaksFor([user.id]),
     feed([user.id], user.id, 15),
+    upcomingInterviews([user.id], user.id, 30),
+    revisionStats(user.id),
   ]);
+  const nextInterview = interviews[0];
+  const plan = nextInterview ? PLANS.find((p) => p.id === planForDays(nextInterview.daysLeft))! : null;
   const streak = streaks.get(user.id) ?? 0;
   const lvl = levelFor(total);
   const badges = await badgesFor(user.id, streak);
@@ -81,6 +86,26 @@ export default async function Home() {
           <LogForm />
         </section>
         <aside className="home-side">
+          {nextInterview && plan ? (
+            <div className={`countdown-card${nextInterview.daysLeft <= 3 ? " is-close" : ""}`}>
+              <p className="cd-big">
+                {nextInterview.daysLeft === 0 ? "Today" : nextInterview.daysLeft}
+                {nextInterview.daysLeft > 0 ? <small>{nextInterview.daysLeft === 1 ? "day" : "days"}</small> : null}
+              </p>
+              <p>
+                {nextInterview.company}{nextInterview.round ? `, ${nextInterview.round}` : ""} {interviewWhen(nextInterview.daysLeft)}.
+              </p>
+              <Link className="btn" href={`/tracks?plan=${plan.id}`}>Open the {plan.label.toLowerCase()} plan</Link>
+            </div>
+          ) : null}
+          {rev.due > 0 ? (
+            <div className="next-badge">
+              <h2>Revision</h2>
+              <p className="badge-name">{rev.due} due</p>
+              <p className="muted">Solve them again on LeetCode for +2 each.</p>
+              <Link href="/revise">See what&apos;s due</Link>
+            </div>
+          ) : null}
           {!user.leetcode_username || !user.github_login ? (
             <div className="callout">
               <p>

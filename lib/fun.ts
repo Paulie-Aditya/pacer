@@ -1,5 +1,5 @@
 import { all, one } from "./db";
-import { CHECKLIST, LOG_TYPES, POINTS } from "./curriculum";
+import { CHECKLIST_BY_ID, LOG_TYPES, POINTS } from "./curriculum";
 import type { Standing } from "./queries";
 
 
@@ -23,7 +23,7 @@ export type Badge = { id: string; name: string; how: string; have: number; need:
 
 export async function badgesFor(userId: number, streakNow: number): Promise<Badge[]> {
   const kinds = await all<{ kind: string; detail: string | null; n: number }>(
-    `SELECT kind, CASE WHEN kind = 'lc_solve' THEN detail END AS detail, COUNT(*) AS n
+    `SELECT kind, CASE WHEN kind = 'lc_solve' THEN substr(detail, 1, instr(detail || ',', ',') - 1) END AS detail, COUNT(*) AS n
      FROM activities WHERE user_id = ? GROUP BY 1, 2`,
     [userId],
   );
@@ -31,7 +31,13 @@ export async function badgesFor(userId: number, streakNow: number): Promise<Badg
     kinds.filter((k) => k.kind === kind && (detail === undefined || k.detail === detail)).reduce((s, k) => s + k.n, 0);
   const checks = await all<{ item_id: string }>("SELECT item_id FROM checklist_done WHERE user_id = ?", [userId]);
   const doneIn = (group: string) =>
-    checks.filter((c) => CHECKLIST.find((i) => i.id === c.item_id)?.group === group).length;
+    checks.filter((c) => CHECKLIST_BY_ID.get(c.item_id)?.group === group).length;
+  const doneTrack = (track: string) => checks.filter((c) => CHECKLIST_BY_ID.get(c.item_id)?.track === track).length;
+  const onTarget =
+    (await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM activities WHERE user_id = ? AND kind = 'lc_solve' AND detail LIKE '%, on %'",
+      [userId],
+    ))?.n ?? 0;
   const totals = await one<{ pts: number; kudos: number }>(
     `SELECT COALESCE((SELECT SUM(points) FROM activities WHERE user_id = ?), 0) AS pts,
             (SELECT COUNT(*) FROM kudos k JOIN activities a ON a.id = k.activity_id WHERE a.user_id = ?) AS kudos`,
@@ -46,6 +52,9 @@ export async function badgesFor(userId: number, streakNow: number): Promise<Badg
     ["centurion", "Centurion", "Solve 100 problems after linking LeetCode", count("lc_solve"), 100],
     ["architect", "Architect", "Check off 5 system design problems", doneIn("Design problems"), 5],
     ["machine-coder", "Machine coder", "Check off 5 machine coding problems", doneIn("Machine coding problems"), 5],
+    ["fundamentals", "Fundamentals", "Check off 20 Core CS topics", doneTrack("cs"), 20],
+    ["elephant", "Elephant", "Revise 20 problems on LeetCode", count("lc_revise"), 20],
+    ["on-target", "On target", "Solve 25 problems from your squad's lists", onTarget, 25],
     ["mock-star", "Mock star", "Do 5 mock interviews as the candidate", count("log:mock_candidate"), 5],
     ["pay-it-forward", "Pay it forward", "Interview 3 friends in mocks", count("log:mock_interviewer"), 3],
     ["shotgun", "Shotgun", "Apply to 20 jobs", count("job:applied"), 20],

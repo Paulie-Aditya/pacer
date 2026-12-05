@@ -1,7 +1,7 @@
 import { all, one, run, type User } from "./db";
-import { POINTS } from "./curriculum";
+import { POINTS, REVISION } from "./curriculum";
 import { gitHubTokenFor } from "./session";
-import { dayKey, MS } from "./time";
+import { dayKey, dayStart, MS } from "./time";
 
 const UA = "Prepsquad/0.1 (+progress tracker)";
 
@@ -65,9 +65,36 @@ async function difficulties(slugs: string[]): Promise<Record<string, Difficulty>
   return out;
 }
 
+/** Titles and difficulties for problem slugs; unknown slugs are left out. */
+export async function lookupProblems(slugs: string[]) {
+  const out = new Map<string, { title: string; difficulty: Difficulty }>();
+  for (let i = 0; i < slugs.length; i += 50) {
+    const chunk = slugs.slice(i, i + 50);
+    const fields = chunk.map((s, j) => `q${j}: question(titleSlug: ${JSON.stringify(s)}) { title difficulty }`);
+    const data = await leetcode<Record<string, { title: string; difficulty: Difficulty } | null>>(`query { ${fields.join(" ")} }`);
+    chunk.forEach((s, j) => {
+      const q = data[`q${j}`];
+      if (q) out.set(s, q);
+    });
+  }
+  return out;
+}
+
 const INSERT_ACTIVITY = `INSERT OR IGNORE INTO activities
   (user_id, track, kind, title, detail, link, points, external_id, created_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+const marks = (n: number) => Array.from({ length: n }, () => "?").join(",") || "NULL";
+
+async function recordSolve(userId: number, s: RecentAc, difficulty: string | null, source: "sync" | "pre", at: number) {
+  await run(
+    `INSERT INTO solved (user_id, slug, title, difficulty, source, first_at, last_at, next_due)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, slug) DO UPDATE SET source = excluded.source, difficulty = COALESCE(excluded.difficulty, solved.difficulty),
+       last_at = MAX(solved.last_at, excluded.last_at)`,
+    [userId, s.titleSlug, s.title, difficulty, source, at, at, at + REVISION.intervals[0] * MS.DAY],
+  );
+}
 
 export async function syncLeetCode(user: User) {
   if (!user.leetcode_username) return;
@@ -97,31 +124,94 @@ export async function syncLeetCode(user: User) {
       if (!prev || Number(s.timestamp) < Number(prev.timestamp)) bySlug.set(s.titleSlug, s);
     }
     const slugs = [...bySlug.keys()];
-    const seen = new Set(
-      slugs.length
-        ? (
-            await all<{ external_id: string }>(
-              `SELECT external_id FROM activities WHERE user_id = ? AND external_id IN (${slugs.map(() => "?").join(",")})`,
-              [user.id, ...slugs.map((s) => `lc:${s}`)],
-            )
-          ).map((r) => r.external_id)
-        : [],
+    const known = new Map(
+      (
+        await all<{ slug: string; title: string; difficulty: Difficulty | null; source: string; last_at: number; revisions: number }>(
+          `SELECT slug, title, difficulty, source, last_at, revisions FROM solved WHERE user_id = ? AND slug IN (${marks(slugs.length)})`,
+          [user.id, ...slugs],
+        )
+      ).map((r) => [r.slug, r]),
     );
-    const fresh = [...bySlug.values()]
-      .filter((s) => !seen.has(`lc:${s.titleSlug}`))
-      .sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
+    const scored = new Set(
+      (
+        await all<{ external_id: string }>(
+          `SELECT external_id FROM activities WHERE user_id = ? AND external_id IN (${marks(slugs.length)})`,
+          [user.id, ...slugs.map((s) => `lc:${s}`)],
+        )
+      ).map((r) => r.external_id.slice(3)),
+    );
+    const onList = new Map(
+      (
+        await all<{ slug: string; name: string }>(
+          `SELECT i.slug, MIN(l.name) AS name FROM squad_list_items i
+           JOIN squad_lists l ON l.id = i.list_id
+           JOIN squad_members m ON m.squad_id = l.squad_id AND m.user_id = ?
+           WHERE i.slug IN (${marks(slugs.length)}) GROUP BY i.slug`,
+          [user.id, ...slugs],
+        )
+      ).map((r) => [r.slug, r.name]),
+    );
+    const byTime = (a: RecentAc, b: RecentAc) => Number(a.timestamp) - Number(b.timestamp);
+    const fresh = [...bySlug.values()].filter((s) => !known.has(s.titleSlug) && !scored.has(s.titleSlug)).sort(byTime);
+    const again = [...bySlug.values()].filter((s) => known.has(s.titleSlug)).sort(byTime);
     const diff = await difficulties(fresh.map((s) => s.titleSlug));
 
     for (const s of fresh) {
       const d = diff[s.titleSlug];
-      if (!d || delta[d] <= 0) continue;
-      delta[d]--;
-      await run(INSERT_ACTIVITY, [
-        user.id, "dsa", "lc_solve", `Solved ${s.title}`, d,
-        `https://leetcode.com/problems/${s.titleSlug}/`, POINTS.leetcode[d], `lc:${s.titleSlug}`,
-        Math.min(now, Number(s.timestamp) * 1000),
+      const at = Math.min(now, Number(s.timestamp) * 1000);
+      if (d && delta[d] > 0) {
+        delta[d]--;
+        const list = onList.get(s.titleSlug);
+        await run(INSERT_ACTIVITY, [
+          user.id, "dsa", "lc_solve", `Solved ${s.title}`, list ? `${d}, on ${list}` : d,
+          `https://leetcode.com/problems/${s.titleSlug}/`,
+          POINTS.leetcode[d] + (list ? REVISION.listBonus : 0), `lc:${s.titleSlug}`, at,
+        ]);
+        await recordSolve(user.id, s, d, "sync", at);
+      } else {
+        // An accepted submission that didn't raise the solved count: a problem
+        // solved before linking. Track it for revision, but it doesn't score now.
+        await recordSolve(user.id, s, d ?? null, "pre", at);
+      }
+    }
+
+    // Re-solving a problem after a gap is a revision.
+    let revisedToday =
+      (await one<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM activities WHERE user_id = ? AND kind = 'lc_revise' AND created_at >= ?",
+        [user.id, dayStart(now)],
+      ))?.n ?? 0;
+    for (const s of again) {
+      const prev = known.get(s.titleSlug)!;
+      const at = Math.min(now, Number(s.timestamp) * 1000);
+      const d = prev.difficulty;
+      if (prev.source === "mark" && d && delta[d] > 0 && !scored.has(s.titleSlug)) {
+        // Marked as solved earlier, but this is the first accepted solve LeetCode has counted.
+        delta[d]--;
+        const list = onList.get(s.titleSlug);
+        await run(INSERT_ACTIVITY, [
+          user.id, "dsa", "lc_solve", `Solved ${s.title}`, list ? `${d}, on ${list}` : d,
+          `https://leetcode.com/problems/${s.titleSlug}/`,
+          POINTS.leetcode[d] + (list ? REVISION.listBonus : 0), `lc:${s.titleSlug}`, at,
+        ]);
+        await recordSolve(user.id, s, d, "sync", at);
+        continue;
+      }
+      if (at - prev.last_at < REVISION.minGapDays * MS.DAY) continue;
+      if (revisedToday >= REVISION.dailyCap) break;
+      const n = prev.revisions + 1;
+      const res = await run(INSERT_ACTIVITY, [
+        user.id, "dsa", "lc_revise", `Revised ${s.title}`, n === 1 ? "First revision" : `Revision ${n}`,
+        `https://leetcode.com/problems/${s.titleSlug}/`, REVISION.points, `lc-rev:${s.titleSlug}:${dayKey(at)}`, at,
+      ]);
+      if (!res.changes) continue;
+      revisedToday++;
+      const gap = REVISION.intervals[n];
+      await run("UPDATE solved SET last_at = ?, revisions = ?, next_due = ? WHERE user_id = ? AND slug = ?", [
+        at, n, gap ? at + gap * MS.DAY : null, user.id, s.titleSlug,
       ]);
     }
+
     // Solves that fell outside LeetCode's recent list still count.
     const left = delta.Easy + delta.Medium + delta.Hard;
     if (left > 0) {

@@ -10,9 +10,11 @@ import {
   JOB_STATUS_BY_ID,
   LOG_TYPES_BY_ID,
   POINTS,
+  REVISION,
 } from "@/lib/curriculum";
-import { dayStart } from "@/lib/time";
-import { fetchLeetCodeProfile, syncUser } from "@/lib/sync";
+import { dayKey, dayStart, formatDay, MS } from "@/lib/time";
+import { fetchLeetCodeProfile, lookupProblems, syncUser } from "@/lib/sync";
+import { STARTER_LISTS } from "@/lib/starter-lists";
 
 export type FormState = { error?: string; ok?: string } | null;
 
@@ -331,5 +333,169 @@ export async function linkLeetCode(_: FormState, fd: FormData): Promise<FormStat
 export async function syncNow() {
   const user = await requireUser();
   await syncUser(user.id);
+  refresh();
+}
+
+// ---------- Interviews ----------
+
+export async function addInterview(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const company = str(fd, "company", 80);
+  const round = str(fd, "round", 60);
+  const day = str(fd, "day", 10);
+  if (!company) return { error: "Add the company." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return { error: "Pick the interview date." };
+  const today = dayKey(Date.now());
+  if (day < today) return { error: "That date has passed. Add upcoming interviews only." };
+  if (day > dayKey(Date.now() + 365 * MS.DAY)) return { error: "Pick a date within the next year." };
+  const hidden = fd.get("hidden") ? 1 : 0;
+  const now = Date.now();
+  const { id } = await run(
+    "INSERT INTO interviews (user_id, company, round, day, hidden, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    [user.id, company, round || null, day, hidden, now],
+  );
+  const when = formatDay(Date.parse(`${day}T00:00:00Z`) - MS.OFFSET);
+  await run(
+    `INSERT OR IGNORE INTO activities (user_id, track, kind, title, detail, points, external_id, created_at)
+     VALUES (?, 'jobs', 'interview', ?, ?, 0, ?, ?)`,
+    [user.id, `Has an interview with ${hidden ? "a company" : company} on ${when}`, round || null, `iv:${id}`, now],
+  );
+  refresh();
+  return { ok: `Added. Your squad can see the countdown.` };
+}
+
+export async function deleteInterview(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get("id"));
+  const res = await run("DELETE FROM interviews WHERE id = ? AND user_id = ?", [id, user.id]);
+  if (res.changes) {
+    await run(
+      "DELETE FROM kudos WHERE activity_id IN (SELECT id FROM activities WHERE user_id = ? AND external_id = ?)",
+      [user.id, `iv:${id}`],
+    );
+    await run("DELETE FROM activities WHERE user_id = ? AND external_id = ?", [user.id, `iv:${id}`]);
+  }
+  refresh();
+}
+
+// ---------- Squad target lists ----------
+
+const MAX_LIST = 300;
+
+async function memberSquad(userId: number, squadId: number) {
+  return one<Squad>(
+    "SELECT s.* FROM squads s JOIN squad_members m ON m.squad_id = s.id AND m.user_id = ? WHERE s.id = ?",
+    [userId, squadId],
+  );
+}
+
+/** Pull LeetCode problem slugs out of pasted links, slugs or a CSV export. */
+function parseSlugs(text: string) {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of text.matchAll(/leetcode\.(?:com|cn)\/problems\/([a-z0-9-]+)/gi)) add(m[1]);
+  if (!out.length) for (const tok of text.split(/[\s,;]+/)) if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(tok) && /[a-z]/i.test(tok)) add(tok);
+  function add(slug: string) {
+    const s = slug.toLowerCase();
+    if (!seen.has(s)) {
+      seen.add(s);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+async function insertList(squadId: number, userId: number, name: string, items: [string, string, string | null][]) {
+  const { id } = await run("INSERT INTO squad_lists (squad_id, name, created_by, created_at) VALUES (?, ?, ?, ?)", [
+    squadId, name, userId, Date.now(),
+  ]);
+  let pos = 0;
+  for (const [slug, title, difficulty] of items) {
+    await run(
+      "INSERT OR IGNORE INTO squad_list_items (list_id, slug, title, difficulty, position) VALUES (?, ?, ?, ?, ?)",
+      [id, slug, title, difficulty, pos++],
+    );
+  }
+  return id!;
+}
+
+export async function createList(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const squad = await memberSquad(user.id, Number(fd.get("squad")));
+  if (!squad) return { error: "Only squad members can add lists." };
+  const name = str(fd, "name", 60);
+  if (!name) return { error: "Name the list, like \"Amazon, last 90 days\"." };
+  const slugs = parseSlugs(String(fd.get("problems") ?? "").slice(0, 60_000));
+  if (!slugs.length) return { error: "Paste LeetCode problem links, one per line." };
+  if (slugs.length > MAX_LIST) return { error: `Lists can hold up to ${MAX_LIST} problems. This one has ${slugs.length}.` };
+  let found;
+  try {
+    found = await lookupProblems(slugs);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const items = slugs.filter((s) => found.has(s)).map((s) => [s, found.get(s)!.title, found.get(s)!.difficulty] as [string, string, string]);
+  if (!items.length) return { error: "None of those are LeetCode problems Pacer could find." };
+  const id = await insertList(squad.id, user.id, name, items);
+  refresh();
+  redirect(`/s/${squad.slug}/lists/${id}`);
+}
+
+export async function addStarterList(fd: FormData) {
+  const user = await requireUser();
+  const squad = await memberSquad(user.id, Number(fd.get("squad")));
+  const starter = STARTER_LISTS.find((l) => l.id === str(fd, "starter"));
+  if (!squad || !starter) return;
+  const exists = await one<{ id: number }>("SELECT id FROM squad_lists WHERE squad_id = ? AND name = ?", [squad.id, starter.name]);
+  const id = exists?.id ?? (await insertList(squad.id, user.id, starter.name, starter.items));
+  refresh();
+  redirect(`/s/${squad.slug}/lists/${id}`);
+}
+
+export async function deleteList(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get("id"));
+  const list = await one<{ id: number; squad_id: number; created_by: number; squad_owner: number; slug: string }>(
+    `SELECT l.id, l.squad_id, l.created_by, s.created_by AS squad_owner, s.slug
+     FROM squad_lists l JOIN squads s ON s.id = l.squad_id WHERE l.id = ?`,
+    [id],
+  );
+  if (!list || (list.created_by !== user.id && list.squad_owner !== user.id)) return;
+  await run("DELETE FROM squad_list_items WHERE list_id = ?", [id]);
+  await run("DELETE FROM squad_lists WHERE id = ?", [id]);
+  refresh();
+  redirect(`/s/${list.slug}`);
+}
+
+/** "I solved this before linking LeetCode": counts toward lists, scores nothing. */
+export async function toggleMarkSolved(fd: FormData) {
+  const user = await requireUser();
+  const slug = str(fd, "slug", 120);
+  const item = await one<{ title: string; difficulty: string | null }>(
+    "SELECT title, difficulty FROM squad_list_items WHERE slug = ? LIMIT 1",
+    [slug],
+  );
+  if (!item) return;
+  const removed = await run("DELETE FROM solved WHERE user_id = ? AND slug = ? AND source = 'mark'", [user.id, slug]);
+  if (!removed.changes) {
+    const now = Date.now();
+    await run(
+      `INSERT OR IGNORE INTO solved (user_id, slug, title, difficulty, source, first_at, last_at, next_due)
+       VALUES (?, ?, ?, ?, 'mark', ?, ?, ?)`,
+      [user.id, slug, item.title, item.difficulty, now, now - REVISION.minGapDays * MS.DAY, now],
+    );
+  }
+  refresh();
+}
+
+// ---------- Revision queue ----------
+
+export async function setRevision(fd: FormData) {
+  const user = await requireUser();
+  const slug = str(fd, "slug", 120);
+  const when = str(fd, "when", 10);
+  const now = Date.now();
+  const due = when === "now" ? now : when === "later" ? now + 3 * MS.DAY : null;
+  await run("UPDATE solved SET next_due = ? WHERE user_id = ? AND slug = ?", [due, user.id, slug]);
   refresh();
 }

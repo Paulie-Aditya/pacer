@@ -83,12 +83,12 @@ main.wrap { padding-bottom: 4rem; min-height: 70vh; }
 .form-inline { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); max-width: none; align-items: end; }
 .form-inline .checkbox, .form-inline .form-row { grid-column: 1 / -1; }
 .form label.checkbox { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
-input, select {
+input, select, textarea {
   font: inherit; color: var(--ink); background: var(--surface);
   border: 1.5px solid var(--line); border-radius: var(--radius-s); padding: 0.6rem 0.7rem; width: 100%;
 }
 input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color: var(--track); }
-input:focus, select:focus { border-color: var(--track); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--track) 20%, transparent); }
+input:focus, select:focus, textarea:focus { border-color: var(--track); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--track) 20%, transparent); }
 .code-input { font-family: var(--font-display); font-size: 1.4rem; letter-spacing: 0.15em; text-transform: uppercase; }
 .form-row { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .msg { margin: 0; font-weight: 500; }
@@ -365,3 +365,67 @@ th:nth-last-child(-n + 2) { text-align: right; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- Interviews and crunch plans ---------- */
+.coming-up { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.coming-up li {
+  display: flex; align-items: center; gap: 0.5rem; background: var(--surface);
+  padding: 0.4rem 0.8rem 0.4rem 0.45rem; border-radius: 999px; border: 1.5px solid var(--line);
+}
+.coming-up li:not(:has(.avatar)) { padding-left: 0.8rem; }
+.coming-up li.is-close { border-color: var(--bib); background: color-mix(in srgb, var(--bib) 20%, var(--surface)); }
+.lane-cd {
+  font: 600 0.8rem/1 var(--font-body); color: var(--ink); background: var(--bib);
+  padding: 0.2rem 0.4rem; border-radius: 3px; white-space: nowrap;
+}
+.countdowns { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: 0.5rem; }
+.countdowns li {
+  display: grid; grid-template-columns: 5.5rem 1fr auto; gap: 1rem; align-items: center;
+  background: var(--surface); padding: 0.7rem 1rem; border-radius: var(--radius-s); border-left: 4px solid var(--track);
+}
+.countdowns li.is-close, .countdown-card.is-close { border-left-color: var(--bib); }
+.cd-days { font: 700 2.2rem/1 var(--font-display); }
+.cd-days small, .cd-big small { font: 500 0.9rem var(--font-body); color: var(--muted); margin-left: 0.3rem; }
+.countdown-card { background: var(--surface); border-radius: var(--radius-m); padding: 1.1rem 1.2rem; border-left: 6px solid var(--track); }
+.cd-big { font: 700 3.4rem/1 var(--font-display); margin: 0 0 0.3rem; }
+.plan-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
+  background: var(--surface); border-radius: var(--radius-m); padding: 0.9rem 1.1rem; margin: 1rem 0;
+}
+.plan-bar.has-interview { box-shadow: inset 4px 0 0 var(--bib); }
+.plan-bar p { margin: 0; }
+.plan-title { font: 600 1.3rem/1.2 var(--font-display); }
+
+/* ---------- Target lists and revision ---------- */
+.lists { list-style: none; padding: 0; margin: 0.5rem 0 1rem; display: grid; gap: 1rem; }
+.list-name { font: 600 1.25rem/1.2 var(--font-display); }
+.list-bars { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.25rem; }
+.list-bars li, .list-race li { display: grid; grid-template-columns: 6rem 1fr 2.5rem; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
+.list-bars .meter, .list-race .meter { margin: 0; display: block; }
+.list-bars .meter span, .list-race .meter span { display: block; height: 100%; background: var(--track); }
+.list-bars li.is-me .meter span, .list-race li.is-me .meter span { background: var(--bib); }
+.lb-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-n { font: 700 1.05rem/1 var(--font-display); text-align: right; }
+.lb-n small { font-weight: 500; color: var(--muted); }
+.list-add { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: start; }
+.list-add details { flex-basis: 100%; }
+.list-add summary { list-style: none; display: inline-block; cursor: pointer; }
+.list-add summary::-webkit-details-marker { display: none; }
+.list-add details[open] summary { margin-bottom: 0.75rem; }
+.list-race { list-style: none; padding: 0; margin: 1rem 0 1.5rem; display: grid; gap: 0.4rem; max-width: 640px; }
+.list-race li { grid-template-columns: 1.5rem minmax(8rem, 12rem) 1fr 3.5rem; }
+.crumb { margin: 0 0 0.25rem; font-weight: 500; }
+.problems tr.is-solved td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.solvers { display: flex; gap: 2px; flex-wrap: wrap; }
+.solvers .is-marked { opacity: 0.45; }
+.diff { font-size: 0.75rem; font-weight: 600; margin-left: 0.5rem; }
+.diff-easy { color: var(--ok); } .diff-medium { color: #a86b00; } .diff-hard { color: var(--err); }
+.row-actions { text-align: right; white-space: nowrap; }
+.row-actions form { display: inline; margin-left: 0.75rem; }
+.problems th:last-child, .revise th:last-child { text-align: right; }
+.problems th:nth-last-child(2) { text-align: left; }
+.danger-row { margin-top: 2rem; }
+.stats-row { display: flex; gap: 2.5rem; flex-wrap: wrap; margin: 1.25rem 0 0; }
+.stats-row div { display: grid; }
+.stats-row dt { font-size: 0.85rem; color: var(--muted); }
+.stats-row dd { margin: 0; font: 700 2.2rem/1 var(--font-display); }

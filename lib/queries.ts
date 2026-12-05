@@ -155,3 +155,132 @@ export async function applicationsFor(userId: number) {
     [userId],
   );
 }
+
+// ---------- Interviews ----------
+
+export type Interview = {
+  id: number;
+  user_id: number;
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+  company: string;
+  round: string | null;
+  day: string;
+  hidden: number;
+  daysLeft: number;
+};
+
+/** Days from today (in the app's timezone) to a YYYY-MM-DD day. 0 means today. */
+export function daysUntil(day: string, now = Date.now()) {
+  return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${dayKey(now)}T00:00:00Z`)) / MS.DAY);
+}
+
+/**
+ * Interviews from today on. Hidden companies show as "a company" unless the
+ * viewer owns the interview.
+ */
+export async function upcomingInterviews(userIds: number[], viewerId: number | null, withinDays = 60) {
+  if (!userIds.length) return [];
+  const today = dayKey(Date.now());
+  const rows = await all<Omit<Interview, "daysLeft">>(
+    `SELECT i.id, i.user_id, u.login, u.name, u.avatar_url, i.company, i.round, i.day, i.hidden
+     FROM interviews i JOIN users u ON u.id = i.user_id
+     WHERE i.user_id IN (${marks(userIds.length)}) AND i.day >= ?
+     ORDER BY i.day, i.id`,
+    [...userIds, today],
+  );
+  return rows
+    .map((r) => ({
+      ...r,
+      company: r.hidden && r.user_id !== viewerId ? "a company" : r.company,
+      daysLeft: daysUntil(r.day),
+    }))
+    .filter((r) => r.daysLeft <= withinDays);
+}
+
+export function interviewWhen(daysLeft: number) {
+  return daysLeft === 0 ? "today" : daysLeft === 1 ? "tomorrow" : `in ${daysLeft} days`;
+}
+
+// ---------- Target lists ----------
+
+export type ListItem = { slug: string; title: string; difficulty: string | null; position: number };
+export type SquadList = { id: number; squad_id: number; name: string; created_by: number; created_at: number; size: number };
+
+export async function listsFor(squadId: number) {
+  return all<SquadList>(
+    `SELECT l.*, (SELECT COUNT(*) FROM squad_list_items i WHERE i.list_id = l.id) AS size
+     FROM squad_lists l WHERE l.squad_id = ? ORDER BY l.created_at`,
+    [squadId],
+  );
+}
+
+export async function listItems(listId: number) {
+  return all<ListItem>("SELECT slug, title, difficulty, position FROM squad_list_items WHERE list_id = ? ORDER BY position", [listId]);
+}
+
+/** For each list, how many of its problems each member has solved. */
+export async function listProgress(listIds: number[], userIds: number[]) {
+  const out = new Map<number, Map<number, number>>();
+  if (!listIds.length || !userIds.length) return out;
+  const rows = await all<{ list_id: number; user_id: number; n: number }>(
+    `SELECT i.list_id, s.user_id, COUNT(*) AS n
+     FROM squad_list_items i JOIN solved s ON s.slug = i.slug
+     WHERE i.list_id IN (${marks(listIds.length)}) AND s.user_id IN (${marks(userIds.length)})
+     GROUP BY i.list_id, s.user_id`,
+    [...listIds, ...userIds],
+  );
+  for (const r of rows) {
+    if (!out.has(r.list_id)) out.set(r.list_id, new Map());
+    out.get(r.list_id)!.set(r.user_id, r.n);
+  }
+  return out;
+}
+
+/** Which members solved which problems on a list. */
+export async function listSolvers(listId: number, userIds: number[]) {
+  const out = new Map<string, { user_id: number; source: string }[]>();
+  if (!userIds.length) return out;
+  const rows = await all<{ slug: string; user_id: number; source: string }>(
+    `SELECT s.slug, s.user_id, s.source FROM solved s JOIN squad_list_items i ON i.slug = s.slug AND i.list_id = ?
+     WHERE s.user_id IN (${marks(userIds.length)}) ORDER BY s.first_at`,
+    [listId, ...userIds],
+  );
+  for (const r of rows) {
+    if (!out.has(r.slug)) out.set(r.slug, []);
+    out.get(r.slug)!.push({ user_id: r.user_id, source: r.source });
+  }
+  return out;
+}
+
+// ---------- Revision queue ----------
+
+export type SolvedRow = {
+  slug: string;
+  title: string;
+  difficulty: string | null;
+  source: string;
+  first_at: number;
+  last_at: number;
+  revisions: number;
+  next_due: number | null;
+};
+
+export async function revisionQueue(userId: number) {
+  return all<SolvedRow>(
+    "SELECT * FROM solved WHERE user_id = ? AND next_due IS NOT NULL ORDER BY next_due, slug",
+    [userId],
+  );
+}
+
+export async function revisionStats(userId: number) {
+  return (
+    (await one<{ solved: number; revised: number; due: number }>(
+      `SELECT COUNT(*) AS solved, COALESCE(SUM(revisions), 0) AS revised,
+              COALESCE(SUM(CASE WHEN next_due IS NOT NULL AND next_due <= ? THEN 1 END), 0) AS due
+       FROM solved WHERE user_id = ?`,
+      [Date.now(), userId],
+    )) ?? { solved: 0, revised: 0, due: 0 }
+  );
+}

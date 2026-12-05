@@ -2,14 +2,24 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { getUser } from "@/lib/session";
-import { feed, squadBySlug, squadMemberIds, standings } from "@/lib/queries";
+import {
+  feed,
+  interviewWhen,
+  listProgress,
+  listsFor,
+  squadBySlug,
+  squadMemberIds,
+  standings,
+  upcomingInterviews,
+} from "@/lib/queries";
+import { STARTER_LISTS } from "@/lib/starter-lists";
 import { rivalNudge } from "@/lib/fun";
 import { daysLeftInWeek, formatDay, MS, weekStart } from "@/lib/time";
 import { syncStale } from "@/lib/sync";
-import { leaveSquad, setSquadGoal } from "@/app/actions";
+import { addStarterList, leaveSquad, setSquadGoal } from "@/app/actions";
 import { Feed, RaceTrack } from "@/components/race";
 import { Avatar, Legend, StackBar } from "@/components/ui";
-import { CopyButton } from "@/components/client";
+import { CopyButton, ListForm } from "@/components/client";
 
 export async function generateMetadata(props: PageProps<"/s/[slug]">) {
   const squad = await squadBySlug((await props.params).slug);
@@ -28,12 +38,23 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
   after(() => syncStale(memberIds, 30 * 60_000, 10).catch(() => {}));
 
   const since = weekStart();
-  const [week, lastWeek, all, items] = await Promise.all([
+  const [week, lastWeek, all, items, interviews, lists] = await Promise.all([
     standings(squad.id, since),
     standings(squad.id, since - 7 * MS.DAY, since),
     view === "all" ? standings(squad.id, 0) : Promise.resolve(null),
     feed(memberIds, user?.id ?? null, 40),
+    upcomingInterviews(memberIds, user?.id ?? null, 30),
+    listsFor(squad.id),
   ]);
+  const progress = await listProgress(lists.map((l) => l.id), memberIds);
+  const countdowns = new Map<number, string>();
+  for (const iv of interviews) {
+    if (iv.daysLeft <= 14 && !countdowns.has(iv.user_id)) {
+      countdowns.set(iv.user_id, `${iv.company}${iv.round ? ` ${iv.round}` : ""} ${interviewWhen(iv.daysLeft)}`);
+    }
+  }
+  const nameOf = new Map(week.map((r) => [r.id, r]));
+  const starters = STARTER_LISTS.filter((st) => !lists.some((l) => l.name === st.name));
   const rows = all ?? week;
   const champ = lastWeek[0]?.points > 0 ? lastWeek[0] : null;
   const max = Math.max(...rows.map((r) => r.points), 1);
@@ -70,7 +91,21 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
         <p className="nudge nudge-big">You&apos;re in front by {nudge.gap}. Everyone can see it.</p>
       ) : null}
 
-      <RaceTrack rows={week} goal={squad.goal} meId={user?.id ?? null} champId={champ?.id} />
+      {interviews.length ? (
+        <ul className="coming-up" aria-label="Interviews coming up">
+          {interviews.map((iv) => (
+            <li key={iv.id} className={iv.daysLeft <= 3 ? "is-close" : undefined}>
+              <Avatar src={iv.avatar_url} login={iv.login} size={24} />
+              <span>
+                <strong>{(iv.name ?? iv.login).split(" ")[0]}</strong> has {iv.company}
+                {iv.round ? ` (${iv.round})` : ""} {interviewWhen(iv.daysLeft)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <RaceTrack rows={week} goal={squad.goal} meId={user?.id ?? null} champId={champ?.id} countdowns={countdowns} />
 
       <div className="squad-grid">
         <section>
@@ -104,6 +139,53 @@ export default async function SquadPage(props: PageProps<"/s/[slug]">) {
             </tbody>
           </table>
           <Legend />
+
+          <div className="section-head"><h2>Target lists</h2></div>
+          <p className="muted">
+            Race through the same problems. Solving one on a list scores a bonus point, and the list shows who got there first.
+          </p>
+          {lists.length ? (
+            <ul className="lists">
+              {lists.map((l) => {
+                const counts = progress.get(l.id) ?? new Map<number, number>();
+                const ranked = [...memberIds].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0)).slice(0, 5);
+                return (
+                  <li key={l.id}>
+                    <Link href={`/s/${slug}/lists/${l.id}`} className="list-name">{l.name}</Link>
+                    <span className="muted"> {l.size} problems</span>
+                    <ul className="list-bars">
+                      {ranked.map((id) => {
+                        const m = nameOf.get(id);
+                        const n = counts.get(id) ?? 0;
+                        return m ? (
+                          <li key={id} className={id === user?.id ? "is-me" : undefined}>
+                            <span className="lb-who">{(m.name ?? m.login).split(" ")[0]}</span>
+                            <span className="meter"><span style={{ width: `${(n / Math.max(l.size, 1)) * 100}%` }} /></span>
+                            <span className="lb-n">{n}</span>
+                          </li>
+                        ) : null;
+                      })}
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {isMember ? (
+            <div className="list-add">
+              {starters.map((st) => (
+                <form key={st.id} action={addStarterList}>
+                  <input type="hidden" name="squad" value={squad.id} />
+                  <input type="hidden" name="starter" value={st.id} />
+                  <button className="btn btn-ghost">Add {st.name} ({st.items.length})</button>
+                </form>
+              ))}
+              <details>
+                <summary className="btn btn-ghost">Paste your own list</summary>
+                <ListForm squadId={squad.id} />
+              </details>
+            </div>
+          ) : null}
           {isMember && user ? (
             <div className="squad-admin">
               {squad.created_by === user.id ? (

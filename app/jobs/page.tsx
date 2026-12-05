@@ -1,15 +1,16 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { applicationsFor } from "@/lib/queries";
-import { JOB_STATUSES } from "@/lib/curriculum";
-import { deleteApplication } from "@/app/actions";
-import { AddApplicationForm, StatusSelect } from "@/components/client";
-import { timeAgo } from "@/lib/time";
+import { applicationsFor, upcomingInterviews } from "@/lib/queries";
+import { JOB_STATUSES, PLANS, planForDays } from "@/lib/curriculum";
+import { deleteApplication, deleteInterview } from "@/app/actions";
+import { AddApplicationForm, InterviewForm, StatusSelect } from "@/components/client";
+import { dayKey, timeAgo } from "@/lib/time";
 
 export const metadata = { title: "Jobs" };
 
 export default async function Jobs() {
   const user = await requireUser();
-  const apps = await applicationsFor(user.id);
+  const [apps, interviews] = await Promise.all([applicationsFor(user.id), upcomingInterviews([user.id], user.id, 366)]);
   const count = (s: string) => apps.filter((a) => a.status === s).length;
   return (
     <div>
@@ -26,6 +27,35 @@ export default async function Jobs() {
           </li>
         ))}
       </ol>
+      <section>
+        <h2>Interviews coming up</h2>
+        <p className="muted">
+          Your squad sees a countdown on your lane, and your checklists shrink to what fits the days you have left.
+        </p>
+        {interviews.length ? (
+          <ul className="countdowns">
+            {interviews.map((iv) => {
+              const plan = PLANS.find((p) => p.id === planForDays(iv.daysLeft))!;
+              return (
+                <li key={iv.id} className={iv.daysLeft <= 3 ? "is-close" : undefined}>
+                  <span className="cd-days">{iv.daysLeft === 0 ? "Today" : iv.daysLeft}<small>{iv.daysLeft === 0 ? "" : iv.daysLeft === 1 ? "day" : "days"}</small></span>
+                  <span className="cd-what">
+                    <strong>{iv.company}</strong>{iv.round ? `, ${iv.round}` : ""}
+                    {iv.hidden ? <span className="tag" title="Your squad sees 'a company'">hidden</span> : null}
+                    <br />
+                    <Link href={`/tracks?plan=${plan.id}`}>Open the {plan.label.toLowerCase()} plan</Link>
+                  </span>
+                  <form action={deleteInterview}>
+                    <input type="hidden" name="id" value={iv.id} />
+                    <button className="link-btn">Remove</button>
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <InterviewForm today={dayKey(Date.now())} />
+      </section>
       <section>
         <h2>Add an application</h2>
         <AddApplicationForm />

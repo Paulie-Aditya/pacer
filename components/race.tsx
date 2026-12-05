@@ -16,11 +16,14 @@ export function RaceTrack({
   goal,
   meId,
   champId,
+  countdowns,
 }: {
   rows: Runner[];
   goal: number;
   meId: number | null;
   champId?: number | null;
+  /** Upcoming interview per member, e.g. "Amazon onsite in 3 days". */
+  countdowns?: Map<number, string>;
 }) {
   const top = Math.max(goal, ...rows.map((r) => r.points), 1);
   const frac = (p: number) => Math.min(1, p / top);
@@ -56,6 +59,9 @@ export function RaceTrack({
                 <span className="runner-name">{(r.name ?? r.login).split(" ")[0]}</span>
                 {champId === r.id ? <span className="crown" title="Won last week">♛</span> : null}
                 {r.streak >= 3 ? <span className="flame" title={`${r.streak}-day streak`}>🔥{r.streak}</span> : null}
+                {countdowns?.get(r.id) ? (
+                  <span className="lane-cd" title={countdowns.get(r.id)}>{shortCountdown(countdowns.get(r.id)!)}</span>
+                ) : null}
               </Link>
             </div>
           </div>
@@ -63,6 +69,13 @@ export function RaceTrack({
       })}
     </div>
   );
+}
+
+function shortCountdown(text: string) {
+  if (text.endsWith("today")) return "Interview today";
+  if (text.endsWith("tomorrow")) return "Interview tomorrow";
+  const days = text.match(/in (\d+) days$/)?.[1];
+  return days ? `Interview in ${days}d` : "Interview soon";
 }
 
 export function Feed({ items, viewerId, showWho = true }: { items: FeedItem[]; viewerId: number | null; showWho?: boolean }) {

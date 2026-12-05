@@ -79,6 +79,47 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS interviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    company TEXT NOT NULL,
+    round TEXT,
+    day TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS interviews_user_day ON interviews (user_id, day)`,
+  `CREATE TABLE IF NOT EXISTS squad_lists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    squad_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS squad_list_items (
+    list_id INTEGER NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    difficulty TEXT,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (list_id, slug)
+  )`,
+  // One row per LeetCode problem a member has solved since linking (source
+  // 'sync'), resubmitted from before linking ('pre'), or marked by hand
+  // ('mark'). Drives target-list progress and the revision queue.
+  `CREATE TABLE IF NOT EXISTS solved (
+    user_id INTEGER NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    difficulty TEXT,
+    source TEXT NOT NULL,
+    first_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    revisions INTEGER NOT NULL DEFAULT 0,
+    next_due INTEGER,
+    PRIMARY KEY (user_id, slug)
+  )`,
+  `CREATE INDEX IF NOT EXISTS solved_due ON solved (user_id, next_due)`,
   `CREATE TABLE IF NOT EXISTS kudos (
     activity_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
@@ -91,6 +132,10 @@ const SCHEMA = [
 const MIGRATIONS = [
   "ALTER TABLE users ADD COLUMN gh_refresh_token TEXT",
   "ALTER TABLE users ADD COLUMN gh_token_expires_at INTEGER",
+  // Solves scored before the solved table existed. INSERT OR IGNORE keeps this safe to rerun.
+  `INSERT OR IGNORE INTO solved (user_id, slug, title, difficulty, source, first_at, last_at, next_due)
+   SELECT user_id, substr(external_id, 4), substr(title, 8), detail, 'sync', created_at, created_at, created_at + 7 * 86400000
+   FROM activities WHERE kind = 'lc_solve' AND external_id LIKE 'lc:%'`,
 ];
 
 /**

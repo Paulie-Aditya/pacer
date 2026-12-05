@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   addApplication,
+  addInterview,
+  createList,
   createSquad,
   joinSquad,
   linkGitHub,
@@ -211,6 +213,47 @@ export function AddApplicationForm() {
   );
 }
 
+export function InterviewForm({ today }: { today: string }) {
+  const [state, action] = useActionState(addInterview, null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state?.ok) formRef.current?.reset();
+  }, [state]);
+  return (
+    <form action={action} ref={formRef} className="form form-inline">
+      <label>Company<input name="company" required maxLength={80} placeholder="Amazon" /></label>
+      <label>Round <span className="hint">optional</span><input name="round" maxLength={60} placeholder="Onsite loop" /></label>
+      <label>Date<input name="day" type="date" required min={today} /></label>
+      <label className="checkbox"><input type="checkbox" name="hidden" /> Hide the company from my squad</label>
+      <div className="form-row"><Submit>Add interview</Submit><Message state={state} /></div>
+    </form>
+  );
+}
+
+export function ListForm({ squadId }: { squadId: number }) {
+  const [state, action] = useActionState(createList, null);
+  const [name, setName] = useState("");
+  const [problems, setProblems] = useState("");
+  return (
+    <form action={action} className="form">
+      <input type="hidden" name="squad" value={squadId} />
+      <label>List name<input name="name" required maxLength={60} placeholder="Amazon, last 90 days" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label>
+        Problems <span className="hint">LeetCode links, one per line, up to 300</span>
+        <textarea
+          name="problems"
+          required
+          rows={6}
+          placeholder={"https://leetcode.com/problems/two-sum/\nhttps://leetcode.com/problems/lru-cache/"}
+          value={problems}
+          onChange={(e) => setProblems(e.target.value)}
+        />
+      </label>
+      <div className="form-row"><Submit>Create list</Submit><Message state={state} /></div>
+    </form>
+  );
+}
+
 export function CreateSquadForm() {
   const [state, action] = useActionState(createSquad, null);
   return (
@@ -333,6 +376,7 @@ export function Nav({ user }: { user: { login: string; avatar_url: string | null
         ["/home", "Home"],
         ["/squads", "Squads"],
         ["/tracks", "Checklists"],
+        ["/revise", "Revise"],
         ["/jobs", "Jobs"],
       ]
     : [];
